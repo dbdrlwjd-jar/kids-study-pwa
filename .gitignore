@@ -14,3 +14,9 @@ node_modules/
 .env
 .env.*
 __pycache__/
+
+android/*.keystore
+android/*.apk
+목소리견본/
+android/assets/
+android/voice/

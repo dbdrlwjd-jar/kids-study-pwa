@@ -27,3 +27,6 @@
 
 /icons/*
   Cache-Control: public, max-age=604800, immutable
+
+/voice/*
+  Cache-Control: public, max-age=604800

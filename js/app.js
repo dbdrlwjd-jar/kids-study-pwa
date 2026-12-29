@@ -217,11 +217,84 @@ function kioskVoice() {
   return !cachedKoVoices.length && window.fully && typeof window.fully.textToSpeech === 'function' ? window.fully : null;
 }
 
+// ===== Recorded voice (voice/<hash of the text>.mp3, made by tools/make_voice.py) =====
+const VOICE_CACHE = 'kids-voice-1'; // raise when the recordings themselves change
+let voiceFiles = new Set();
+let voiceTurn = 0; // only the latest request may play
+let voiceAudio = null;
+
+async function voiceName(text) {
+  const d = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(text));
+  return [...new Uint8Array(d, 0, 8)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+// A text may be several recorded sentences in a row; [] unless every part is recorded
+async function findRecordings(text) {
+  const parts = text.split(/(?<=[.!?]) /);
+  const found = [];
+  for (let i = 0; i < parts.length;) {
+    let end = parts.length;
+    let name = '';
+    for (; end > i; end--) {
+      name = await voiceName(parts.slice(i, end).join(' '));
+      if (voiceFiles.has(name)) break;
+    }
+    if (end === i) return [];
+    found.push(name);
+    i = end;
+  }
+  return found;
+}
+
+async function loadRecording(name) {
+  const url = `./voice/${name}.mp3`;
+  const cache = 'caches' in window ? await caches.open(VOICE_CACHE).catch(() => null) : null;
+  let res = cache && await cache.match(url);
+  if (!res) {
+    res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (cache) await cache.put(url, res.clone()).catch(() => {});
+  }
+  return res.blob();
+}
+
+// Resolves to false when the text has to be spoken some other way
+async function playRecording(text, turn) {
+  try {
+    const names = await findRecordings(text);
+    if (!names.length) return false;
+    const blobs = names.map(loadRecording);
+    blobs.forEach(b => b.catch(() => {}));
+    for (const b of blobs) {
+      const url = URL.createObjectURL(await b);
+      if (turn !== voiceTurn) { URL.revokeObjectURL(url); return true; }
+      const audio = new Audio(url);
+      voiceAudio = audio;
+      audio.playbackRate = (Number(state.voiceRate) || 0.95) / 0.95;
+      setWaveMode('speaking', '소리를 잘 들어 보세요!');
+      try {
+        await new Promise((done, fail) => {
+          audio.onended = audio.onpause = done;
+          audio.onerror = () => fail(new Error('audio'));
+          audio.play().catch(fail);
+        });
+      } finally { URL.revokeObjectURL(url); }
+      if (turn !== voiceTurn) return true;
+    }
+    if (!isListening) setWaveMode('idle', '마이크를 누르고 읽어요');
+    return true;
+  } catch (_) {
+    return turn !== voiceTurn;
+  }
+}
+
 function canSpeak() {
-  return !!kioskVoice() || cachedKoVoices.length > 0;
+  return voiceFiles.size > 0 || !!kioskVoice() || cachedKoVoices.length > 0;
 }
 
 function stopSpeaking() {
+  voiceTurn++;
+  if (voiceAudio) { voiceAudio.pause(); voiceAudio = null; }
   if ('speechSynthesis' in window) window.speechSynthesis.cancel();
   try { if (kioskVoice()) kioskVoice().stopTextToSpeech(); } catch (_) {}
 }
@@ -229,8 +302,14 @@ function stopSpeaking() {
 function speak(text, opts = {}) {
   const clean = cleanTextForTts(text);
   if (!clean) return;
+  stopSpeaking();
+  if (!voiceFiles.size || !window.crypto || !crypto.subtle) { speakWithDevice(clean, opts); return; }
+  const turn = voiceTurn;
+  playRecording(clean, turn).then(ok => { if (!ok && turn === voiceTurn) speakWithDevice(clean, opts); });
+}
+
+function speakWithDevice(clean, opts) {
   if (kioskVoice()) {
-    stopSpeaking();
     try { kioskVoice().textToSpeech(clean, 'ko_KR'); } catch (_) {}
     return;
   }
@@ -1219,7 +1298,11 @@ async function init() {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return res.json();
     };
-    [schedule, stories] = await Promise.all([load('./data/curriculum.json'), load('./data/stories.json')]);
+    let names;
+    [schedule, stories, names] = await Promise.all([
+      load('./data/curriculum.json'), load('./data/stories.json'), load('./data/voice.json').catch(() => [])
+    ]);
+    voiceFiles = new Set(names);
   } catch (err) {
     document.getElementById('taskCard').innerHTML =
       `<p style="color:#b91c1c;font-weight:700;">학습 데이터를 불러오지 못했어요. 새로고침해 주세요.</p>`;
