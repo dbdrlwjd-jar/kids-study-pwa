@@ -11,8 +11,58 @@ let state = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null') || {
   failStreak: 0,
   disableHardWriting: false,
   voiceName: '',
-  voiceRate: 0.95
+  voiceRate: 0.95,
+  sfxEnabled: true
 };
+
+const CRAYON_COLORS = [
+  { name: '주황', hex: '#ff8b3d' },
+  { name: '하늘', hex: '#0ea5e9' },
+  { name: '초록', hex: '#10b981' },
+  { name: '딸기', hex: '#f43f5e' },
+  { name: '보라', hex: '#8b5cf6' }
+];
+let currentCrayon = CRAYON_COLORS[0].hex;
+let audioCtx = null;
+
+function playSfx(kind = 'tap') {
+  if (state.sfxEnabled === false) return;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!audioCtx) audioCtx = new AC();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const now = audioCtx.currentTime;
+    const tone = (freq, start, dur, type = 'triangle', gainVal = 0.14) => {
+      const osc = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now + start);
+      g.gain.setValueAtTime(0.001, now + start);
+      g.gain.exponentialRampToValueAtTime(gainVal, now + start + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, now + start + dur);
+      osc.connect(g);
+      g.connect(audioCtx.destination);
+      osc.start(now + start);
+      osc.stop(now + start + dur + 0.02);
+    };
+    if (kind === 'tap') {
+      tone(587.33, 0, 0.08, 'sine', 0.09);
+    } else if (kind === 'ok') {
+      tone(523.25, 0, 0.14);
+      tone(659.25, 0.09, 0.14);
+      tone(783.99, 0.18, 0.22);
+      tone(1046.5, 0.27, 0.28, 'sine', 0.11);
+    } else if (kind === 'try') {
+      tone(330, 0, 0.14, 'sine', 0.1);
+      tone(293.66, 0.11, 0.18, 'sine', 0.1);
+    } else if (kind === 'win') {
+      [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => {
+        tone(f, i * 0.09, 0.34, 'triangle', 0.13);
+      });
+    }
+  } catch (_) {}
+}
 
 let cachedKoVoices = [];
 let ttsReady = false;
@@ -204,6 +254,8 @@ function renderTopbar() {
   const day = getCurrentDay();
   document.getElementById('dayBadge').textContent = `Day ${day.day} · ${day.title}`;
   document.getElementById('starBadge').textContent = `⭐ ${state.stars}`;
+  const sfxBtn = document.getElementById('sfxToggleBtn');
+  if (sfxBtn) sfxBtn.textContent = state.sfxEnabled === false ? '🔕' : '🔔';
   const sel = document.getElementById('daySelect');
   sel.innerHTML = schedule.days.map((d, i) => {
     const doneMark = state.completedDays.includes(d.day) ? '✓ ' : '';
@@ -219,7 +271,8 @@ function renderTopbar() {
 }
 
 function showDayCompleteModal(day, bonusStars, isNewComplete) {
-  launchConfetti(44);
+  playSfx('win');
+  launchConfetti(48);
   document.getElementById('celebrateTitle').textContent =
     day.day === schedule.days.length ? '40일 완주! 입학을 축하해!' : `Day ${day.day} 미션 완료!`;
   document.getElementById('celebrateDesc').textContent = isNewComplete
@@ -250,14 +303,16 @@ function nextTask(correct, reason) {
   if (correct) {
     state.stars += 1;
     state.failStreak = 0;
-    fb.innerHTML = `<span style="color:var(--ok)">정답이에요! 별 +1 ⭐</span>`;
+    playSfx('ok');
+    fb.innerHTML = `<span style="color:#059669">정답이에요! 별 +1 ⭐</span>`;
     setMascotState('cheer', '우와! 정말 멋지게 해냈어!');
-    launchConfetti(18);
+    launchConfetti(22);
     speak('정답이에요! 정말 잘했어요.');
   } else {
     state.failStreak += 1;
     state.wrongLog.push({ day: day.day, id: task.id, reason: reason || '재도전' });
-    fb.innerHTML = `<span style="color:var(--warn)">${esc(reason || '다시 해볼까요?')}</span>`;
+    playSfx('try');
+    fb.innerHTML = `<span style="color:#d97706">${esc(reason || '다시 해볼까요?')}</span>`;
     setMascotState('encourage', '괜찮아! 다음에 꼭 맞힐 수 있어.');
     speak(reason || '다시 해볼까요?');
   }
@@ -340,25 +395,47 @@ function replayStrokeGuide(targetChar) {
 function setupCanvas(targetChar, minCoverage = 0.25) {
   const canvas = document.getElementById('traceCanvas');
   traceCtx = canvas.getContext('2d');
+  // Offscreen ink layer tracks ONLY user strokes regardless of chosen crayon color
+  const inkCanvas = document.createElement('canvas');
+  inkCanvas.width = canvas.width;
+  inkCanvas.height = canvas.height;
+  const inkCtx = inkCanvas.getContext('2d');
   strokes = 0;
 
-  const drawGuide = () => {
+  const paintCanvas = () => {
     traceCtx.clearRect(0, 0, canvas.width, canvas.height);
     traceCtx.save();
-    traceCtx.fillStyle = '#e2e8f0';
-    traceCtx.font = 'bold 190px "Noto Sans KR", "Malgun Gothic", sans-serif';
+    traceCtx.fillStyle = '#e5e7eb';
+    traceCtx.font = 'bold 190px "Jua", "Noto Sans KR", "Malgun Gothic", sans-serif';
     traceCtx.textAlign = 'center';
     traceCtx.textBaseline = 'middle';
     traceCtx.fillText(targetChar, canvas.width / 2, canvas.height / 2 + 12);
     traceCtx.restore();
-    traceCtx.lineWidth = 18;
-    traceCtx.lineCap = 'round';
-    traceCtx.lineJoin = 'round';
-    traceCtx.strokeStyle = '#ff8a3d';
-    strokes = 0;
+    traceCtx.drawImage(inkCanvas, 0, 0);
   };
-  drawGuide();
+
+  const resetInk = () => {
+    inkCtx.clearRect(0, 0, inkCanvas.width, inkCanvas.height);
+    inkCtx.lineWidth = 20;
+    inkCtx.lineCap = 'round';
+    inkCtx.lineJoin = 'round';
+    inkCtx.strokeStyle = currentCrayon;
+    strokes = 0;
+    paintCanvas();
+  };
+  resetInk();
   replayStrokeGuide(targetChar);
+
+  document.querySelectorAll('.crayon-dot').forEach(dot => {
+    dot.onclick = () => {
+      playSfx('tap');
+      currentCrayon = dot.dataset.color;
+      inkCtx.strokeStyle = currentCrayon;
+      document.querySelectorAll('.crayon-dot').forEach(d => d.classList.remove('selected'));
+      dot.classList.add('selected');
+      setMascotState('cheer', `${dot.dataset.name} 크레파스로 예쁘게 써 보자!`);
+    };
+  });
 
   const pos = (e) => {
     const r = canvas.getBoundingClientRect();
@@ -372,10 +449,12 @@ function setupCanvas(targetChar, minCoverage = 0.25) {
     e.preventDefault();
     drawing = true;
     const pt = pos(e);
-    traceCtx.beginPath();
-    traceCtx.moveTo(pt.x, pt.y);
-    traceCtx.lineTo(pt.x + 0.1, pt.y + 0.1);
-    traceCtx.stroke();
+    inkCtx.strokeStyle = currentCrayon;
+    inkCtx.beginPath();
+    inkCtx.moveTo(pt.x, pt.y);
+    inkCtx.lineTo(pt.x + 0.1, pt.y + 0.1);
+    inkCtx.stroke();
+    paintCanvas();
     strokes++;
     setMascotState('cheer', '좋아좋아! 천천히 따라 써 보자.');
   };
@@ -383,8 +462,9 @@ function setupCanvas(targetChar, minCoverage = 0.25) {
     if (!drawing) return;
     e.preventDefault();
     const pt = pos(e);
-    traceCtx.lineTo(pt.x, pt.y);
-    traceCtx.stroke();
+    inkCtx.lineTo(pt.x, pt.y);
+    inkCtx.stroke();
+    paintCanvas();
   };
   const up = () => { drawing = false; };
 
@@ -394,34 +474,37 @@ function setupCanvas(targetChar, minCoverage = 0.25) {
   canvas.onpointercancel = up;
 
   document.getElementById('clearCanvasBtn').onclick = () => {
-    drawGuide();
+    playSfx('tap');
+    resetInk();
     setMascotState('idle', '깨끗이 지웠어! 다시 따라 써 보자.');
   };
   document.getElementById('replayStrokeBtn').onclick = () => {
+    playSfx('tap');
     showStrokeGuide = true;
     document.getElementById('toggleGuideBtn').textContent = '획순 숨기기';
     replayStrokeGuide(targetChar);
     setMascotState('speak', '파란 번호 순서대로 써 보면 쉬워요!');
   };
   document.getElementById('toggleGuideBtn').onclick = (e) => {
+    playSfx('tap');
     showStrokeGuide = !showStrokeGuide;
     const svg = document.getElementById('strokeGuideSvg');
     if (svg) svg.classList.toggle('hidden', !showStrokeGuide);
     e.target.textContent = showStrokeGuide ? '획순 숨기기' : '획순 보이기';
   };
   document.getElementById('checkCanvasBtn').onclick = () => {
-    const img = traceCtx.getImageData(0, 0, canvas.width, canvas.height).data;
+    const img = inkCtx.getImageData(0, 0, inkCanvas.width, inkCanvas.height).data;
     let painted = 0;
-    for (let i = 0; i < img.length; i += 4) {
-      if (img[i] > 220 && img[i + 1] < 185 && img[i + 2] < 130) painted++;
+    for (let i = 3; i < img.length; i += 4) {
+      if (img[i] > 40) painted++;
     }
-    const ratio = painted / (canvas.width * canvas.height);
-    // Kid-friendly threshold scaled gently from minCoverage
-    const passThreshold = Math.max(0.015, Math.min(0.04, minCoverage * 0.08));
+    const ratio = painted / (inkCanvas.width * inkCanvas.height);
+    const passThreshold = Math.max(0.014, Math.min(0.036, minCoverage * 0.08));
     if (strokes >= 1 && ratio >= passThreshold) nextTask(true);
     else {
+      playSfx('try');
       setMascotState('encourage', '글자 위를 조금 더 크게 따라 써 볼까?');
-      document.getElementById('feedback').innerHTML = `<span style="color:var(--warn)">글자 위를 조금 더 따라 써볼까요?</span>`;
+      document.getElementById('feedback').innerHTML = `<span style="color:#d97706">글자 위를 조금 더 따라 써볼까요?</span>`;
     }
   };
 }
@@ -448,13 +531,20 @@ function render() {
   currentLineIdx = 0;
   passedLines = new Set();
 
+  let themeCls = 'theme-math';
+  let subjectIcon = '🔢';
+  if (task.type === 'read_text') { themeCls = 'theme-read'; subjectIcon = '📖'; }
+  else if (task.type === 'trace_canvas') { themeCls = 'theme-trace'; subjectIcon = '🖍️'; }
+  else if (task.subject === '감정·교우' || task.subject === '학교생활') { themeCls = 'theme-emotion'; subjectIcon = '💕'; }
+  card.className = `card ${themeCls}`;
+
   const writingPill = task.type === 'trace_canvas'
     ? `<span class="mode-pill ${task.writingMode === 'light' ? 'light' : 'normal'}">${task.writingMode === 'light' ? '쉬운 쓰기' : '받침 도전'}</span>`
     : '';
 
   let bodyHtml = `
     <div class="card-meta">
-      <span class="subject-tag">${esc(task.subject)} · ${safeIdx + 1}/${tasks.length}</span>
+      <span class="subject-tag">${subjectIcon} ${esc(task.subject)} · ${safeIdx + 1}/${tasks.length}</span>
       ${writingPill}
     </div>
     ${window.KidsVisuals.renderMascot('idle', getDefaultMascotMessage(task))}
@@ -466,11 +556,16 @@ function render() {
   if (task.type === 'choice') {
     bodyHtml += `
       <h2 class="prompt">${esc(task.prompt)}</h2>
-      <div class="row" style="margin-top:0;">
+      <div class="row" style="margin-top:0;justify-content:flex-start;">
         <button id="ttsBtn" class="sky" type="button">🔊 문제 읽어주기</button>
       </div>
       <div class="choices">
-        ${task.choices.map(c => `<button class="choice-btn" type="button" data-ans="${esc(c)}">${esc(c)}</button>`).join('')}
+        ${task.choices.map((c, idx) => `
+          <button class="choice-btn" type="button" data-ans="${esc(c)}">
+            <span class="choice-num">${idx + 1}</span>
+            <span>${esc(c)}</span>
+          </button>
+        `).join('')}
       </div>
     `;
   } else if (task.type === 'read_text') {
@@ -496,10 +591,16 @@ function render() {
       </div>
     `;
   } else if (task.type === 'trace_canvas') {
+    const dots = CRAYON_COLORS.map(c => `
+      <button type="button" class="crayon-dot ${currentCrayon === c.hex ? 'selected' : ''}"
+              data-color="${c.hex}" data-name="${c.name}" style="background:${c.hex}"
+              aria-label="${c.name} 크레파스" title="${c.name}"></button>
+    `).join('');
     bodyHtml += `
       <h2 class="prompt">'${esc(task.target)}' 글자를 손가락으로 따라 써보세요</h2>
-      ${task.hintWord ? `<p class="hint-word">연관 낱말: ${esc(task.hintWord)}</p>` : ''}
+      ${task.hintWord ? `<p class="hint-word">연관 낱말 · ${esc(task.hintWord)}</p>` : ''}
       <div class="canvas-wrap">
+        <div class="crayon-palette" aria-label="크레파스 색상 선택">${dots}</div>
         <div class="trace-stage">
           <div class="trace-grid" aria-hidden="true"></div>
           <canvas id="traceCanvas" width="300" height="300"></canvas>
@@ -509,7 +610,7 @@ function render() {
           <button class="sky" id="replayStrokeBtn" type="button">▶ 획순 보기</button>
           <button id="toggleGuideBtn" type="button">${showStrokeGuide ? '획순 숨기기' : '획순 보이기'}</button>
           <button id="clearCanvasBtn" type="button">지우기</button>
-          <button class="primary" id="checkCanvasBtn" type="button">다 썼어요</button>
+          <button class="primary" id="checkCanvasBtn" type="button">다 썼어요! ⭐</button>
         </div>
       </div>
     `;
@@ -611,6 +712,12 @@ function populateVoiceSelect() {
   }).join('');
 }
 
+document.getElementById('sfxToggleBtn').onclick = () => {
+  state.sfxEnabled = state.sfxEnabled === false ? true : false;
+  saveState();
+  renderTopbar();
+  if (state.sfxEnabled) playSfx('tap');
+};
 document.getElementById('parentBtn').onclick = () => {
   const pin = prompt('학부모 PIN을 입력하세요 (기본 1234)');
   if (pin !== PARENT_PIN) return;

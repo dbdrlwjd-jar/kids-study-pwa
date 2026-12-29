@@ -3,8 +3,11 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
-  <meta name="theme-color" content="#ff8a3d" />
+  <meta name="theme-color" content="#ffb74d" />
   <meta name="description" content="예비 초등 1학년을 위한 1~2월 40일 맞춤형 입학 준비 학습 PWA" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&family=Jua&display=swap" rel="stylesheet" />
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <link rel="manifest" href="./manifest.json" />
@@ -12,28 +15,47 @@
   <title>오늘의 입학 준비 미션</title>
 </head>
 <body>
+  <!-- Soft floating storybook background decorations -->
+  <div class="bg-sky-decor" aria-hidden="true">
+    <span class="bg-cloud c1"></span>
+    <span class="bg-cloud c2"></span>
+    <span class="bg-cloud c3"></span>
+    <span class="bg-dot d1">★</span>
+    <span class="bg-dot d2">●</span>
+    <span class="bg-dot d3">✦</span>
+    <span class="bg-dot d4">♥</span>
+  </div>
+
   <div class="app">
     <header class="topbar">
-      <div class="badges">
-        <span class="badge" id="dayBadge">Day 1</span>
-        <span class="badge badge-star" id="starBadge">⭐ 0</span>
-        <select id="daySelect" aria-label="일차 선택"></select>
-      </div>
-      <div class="actions">
-        <button id="parentBtn" type="button">학부모</button>
+      <div class="topbar-row">
+        <div class="badges">
+          <span class="badge badge-day" id="dayBadge">Day 1</span>
+          <span class="badge badge-star" id="starBadge">⭐ 0</span>
+        </div>
+        <div class="actions">
+          <select id="daySelect" aria-label="일차 선택"></select>
+          <button id="sfxToggleBtn" class="icon-btn" type="button" aria-label="효과음 켜기/끄기" title="효과음">🔔</button>
+          <button id="parentBtn" class="parent-pill" type="button">학부모</button>
+        </div>
       </div>
       <div class="progress-wrap" aria-label="전체 40일 진행률">
+        <span class="prog-ico" aria-hidden="true">🚀</span>
         <div class="progress-track">
-          <div class="progress-fill" id="progressFill" style="width:0%"></div>
+          <div class="progress-fill" id="progressFill" style="width:0%">
+            <span class="prog-sparkle" aria-hidden="true">✨</span>
+          </div>
         </div>
         <span class="progress-text" id="progressText">0 / 40일</span>
       </div>
     </header>
 
-    <div class="guide-strip" aria-label="학습 방법 안내">
-      <div class="guide-step"><span class="ico">🎤</span><span>문장·문단 소리 내어 읽기</span></div>
-      <div class="guide-step"><span class="ico">✍️</span><span>획순 보며 글자 따라쓰기</span></div>
-      <div class="guide-step"><span class="ico">⭐</span><span>미션 완료하고 별 모으기</span></div>
+    <div class="guide-ribbon" aria-label="오늘의 학습 흐름">
+      <span class="g-pill gp-read">🎤 크게 읽기</span>
+      <span class="g-arrow" aria-hidden="true">›</span>
+      <span class="g-pill gp-trace">🖍️ 획순 따라쓰기</span>
+      <span class="g-arrow" aria-hidden="true">›</span>
+      <span class="g-pill gp-star">⭐ 별 모으기</span>
     </div>
 
     <main class="card" id="taskCard"></main>
@@ -47,13 +69,13 @@
       <h2 id="celebrateTitle">오늘의 미션 완료!</h2>
       <p id="celebrateDesc"></p>
       <div class="celebrate-stars" id="celebrateStars"></div>
-      <button class="primary celebrate-btn" id="celebrateNextBtn" type="button">다음 날 만나러 가기</button>
+      <button class="primary celebrate-btn" id="celebrateNextBtn" type="button">다음 날 만나러 가기 🚀</button>
     </div>
   </div>
 
   <div class="modal-backdrop" id="parentModal" role="dialog" aria-modal="true" aria-labelledby="parentTitle">
     <div class="modal">
-      <h3 id="parentTitle" style="margin:0 0 8px;">학부모 설정</h3>
+      <h3 id="parentTitle" style="margin:0 0 8px;">⚙️ 학부모 설정</h3>
       <p id="statsText" style="margin:0 0 12px;color:var(--muted);line-height:1.5;"></p>
       <label class="toggle-row">
         <input type="checkbox" id="hardWriteToggle" />
@@ -71,7 +93,7 @@
         <input id="voiceRateInput" type="range" min="0.75" max="1.15" step="0.05" value="0.95" style="width:100%;" />
       </div>
       <p class="parent-note">※ 1~2주(Day 1~10)는 모두 부담 없는 기본 쓰기(light)로만 구성되어 있어요.</p>
-      <div class="row">
+      <div class="row" style="margin-top:16px;">
         <button id="exportBtn" type="button">진도 백업(JSON)</button>
         <button id="resetBtn" type="button">기록 초기화</button>
         <button class="primary" id="closeModalBtn" type="button">닫기</button>
