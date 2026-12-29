@@ -13,3 +13,4 @@ node_modules/
 .wrangler/
 .env
 .env.*
+__pycache__/

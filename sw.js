@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kids-study-v7';
+const CACHE_NAME = 'kids-study-v8';
 const ASSETS = [
   './',
   './index.html',
@@ -6,7 +6,8 @@ const ASSETS = [
   './css/app.css',
   './js/visuals.js',
   './js/app.js',
-  './data/schedule-40d.json',
+  './data/curriculum.json',
+  './data/stories.json',
   './icons/icon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png',

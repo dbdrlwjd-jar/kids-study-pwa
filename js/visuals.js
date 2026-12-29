@@ -330,7 +330,66 @@ window.KidsVisuals = (() => {
     }
   };
 
+  // ===== 5b. 1st-grade math cards (concept slides and problems) =====
+  const dots = (n, icon) => Array.from({ length: n }, (_, i) => `<span class="m-dot pop" style="--i:${i}">${icon}</span>`).join('');
+  const tenRods = (t, o) => `
+    <div class="tens-set">
+      ${Array.from({ length: t }, () => `<div class="rod">${'<i></i>'.repeat(10)}</div>`).join('')}
+      ${o ? `<div class="ones">${'<i></i>'.repeat(o)}</div>` : ''}
+      ${!t && !o ? '<span class="math-op">0</span>' : ''}
+    </div>`;
+  const frames = (total, cls) => {
+    const n = Math.max(1, Math.ceil(total / 10));
+    return `<div class="frames">${Array.from({ length: n }, (_, f) => `<div class="mini-frame">${
+      Array.from({ length: 10 }, (_, i) => `<i class="${cls(f * 10 + i)}" style="--i:${f * 10 + i}"></i>`).join('')}</div>`).join('')}</div>`;
+  };
+  const SOLID_SVG = {
+    box: '<polygon points="20,38 62,38 62,86 20,86" fill="#f3c48f"/><polygon points="20,38 38,20 80,20 62,38" fill="#fbe0bd"/><polygon points="62,38 80,20 80,68 62,86" fill="#dda263"/>',
+    cyl: '<path d="M22 28 V76 A28 10 0 0 0 78 76 V28 Z" fill="#a9cfe2"/><ellipse cx="50" cy="28" rx="28" ry="10" fill="#d8ebf4"/>',
+    ball: '<circle cx="50" cy="52" r="33" fill="#e9a9af"/><ellipse cx="39" cy="38" rx="10" ry="7" fill="#fbe3e5"/>'
+  };
+  const FLAT_SVG = {
+    sq: '<rect x="18" y="20" width="64" height="64" rx="3" fill="#f3c48f"/>',
+    tri: '<polygon points="50,14 88,84 12,84" fill="#a5d3b8"/>',
+    cir: '<circle cx="50" cy="52" r="34" fill="#a9cfe2"/>'
+  };
+  const shapeRow = (items, set) => `<div class="shape-row">${items.map(k =>
+    `<svg viewBox="0 0 100 100" class="shape-svg" aria-hidden="true"><g stroke="#8a7768" stroke-width="2.5" stroke-linejoin="round">${set[k]}</g></svg>`).join('')}</div>`;
+
+  const MATH_CARDS = {
+    count: v => `<div class="math-group count-group">${dots(v.n, v.icon)}</div>`,
+    groups: v => `<div class="match-rows">${[v.a, v.b].map(([ic, n]) => `<div class="match-row">${dots(n, ic)}</div>`).join('')}</div>`,
+    nums: v => `<div class="num-row">${v.items.map(n => `<span class="num-card">${n}</span>`).join('')}</div>`,
+    row: v => `<div class="num-row">${v.cells.map((n, i) => `<span class="num-cell pop ${n === '?' ? 'ask' : ''}" style="--i:${i}">${n}</span>`).join('')}</div>`,
+    pattern: v => `<div class="num-row pattern-row">${v.items.map((n, i) => `<span class="pat-cell pop ${n === '?' ? 'ask' : ''}" style="--i:${i}">${n}</span>`).join('')}</div>`,
+    eq: v => `<div class="big-eq ${String(v.text).length > 14 ? 'long' : ''}">${v.text}</div>`,
+    money: v => `<div class="money-row">${v.items.map(([won, n]) => Array.from({ length: n }, (_, i) =>
+      `<span class="${won >= 1000 ? 'bill' : 'coin'} w${won} pop" style="--i:${i}">${won.toLocaleString('en-US')}<small>원</small></span>`).join('')).join('')}</div>`,
+    shop: v => `<div class="money-row">${v.items.map(([ic, tag]) => `<span class="shop-item"><b>${ic}</b><em>${tag}</em></span>`).join('')}</div>`,
+    solid: v => shapeRow(v.items, SOLID_SVG),
+    flat: v => shapeRow(v.items, FLAT_SVG),
+    tens: v => `<div class="tens-wrap">${tenRods(v.t, v.o)}${v.op ? `<span class="math-op">${v.op}</span>${tenRods(v.t2, v.o2)}` : ''}</div>`,
+    tenadd: v => frames(v.a + v.b, i => (i < v.a ? 'a pop' : i < v.a + v.b ? 'b pop' : '')),
+    tensub: v => frames(v.a, i => (i < v.a - v.b ? 'a' : i < v.a ? 'x' : '')),
+    bars: v => `<div class="bars">${v.items.map(([n, l, c]) => `<div class="bar-row"><span>${n}</span><b style="width:${l * 9}%;background:${c}"></b></div>`).join('')}</div>`,
+    cups: v => `<div class="cups">${v.levels.map((l, i) => `<div><div class="cup"><b style="height:${l * 10}%"></b></div><span>${'가나다'[i]}</span></div>`).join('')}</div>`,
+    pairs: v => `<div class="pairs">${Array.from({ length: Math.ceil(v.n / 2) }, (_, i) => `<div class="pair ${i * 2 + 1 === v.n ? 'solo' : ''}">🐥${i * 2 + 1 < v.n ? '🐥' : ''}</div>`).join('')}</div>`,
+    scale: v => `
+      <svg viewBox="0 0 260 130" width="260" height="130" aria-hidden="true">
+        <polygon points="130,72 112,120 148,120" fill="#dda263"/>
+        <g transform="rotate(${v.heavy === 'l' ? -11 : 11} 130 72)">
+          <rect x="20" y="68" width="220" height="9" rx="4" fill="#8a7768"/>
+          <text x="52" y="62" font-size="40" text-anchor="middle">${v.l}</text>
+          <text x="208" y="62" font-size="40" text-anchor="middle">${v.r}</text>
+        </g>
+      </svg>`
+  };
+
   function getSceneVisualHtml(task) {
+    if (task.passage) {
+      return `<div class="passage">${task.passage.map(s => `<p>${s}</p>`).join('')}</div>`;
+    }
+    if (task.visual && MATH_CARDS[task.visualCard]) return MATH_CARDS[task.visualCard](task.visual);
     if (task.visualCard === 'clock' && task.visual) {
       return renderClockSvg(task.visual.hour, task.visual.minute);
     }
@@ -407,7 +466,28 @@ window.KidsVisuals = (() => {
     'ㅠ': [ [[0.08,0.26],[0.92,0.26]], [[0.34,0.26],[0.34,0.88]], [[0.66,0.26],[0.66,0.88]] ]
   };
 
+  Object.assign(JAMO_STROKES, {
+    'ㅔ': [ [[0.04,0.48],[0.42,0.48]], [[0.44,0.08],[0.44,0.92]], [[0.82,0.04],[0.82,0.96]] ],
+    'ㅖ': [ [[0.04,0.36],[0.42,0.36]], [[0.04,0.60],[0.42,0.60]], [[0.44,0.08],[0.44,0.92]], [[0.82,0.04],[0.82,0.96]] ],
+    'ㅒ': [ [[0.24,0.08],[0.24,0.92]], [[0.24,0.36],[0.68,0.36]], [[0.24,0.60],[0.68,0.60]], [[0.72,0.08],[0.72,0.92]] ]
+  });
+  // Doubled / combined consonants are two letters side by side
+  const PAIR_JAMO = {
+    'ㄲ': 'ㄱㄱ', 'ㄸ': 'ㄷㄷ', 'ㅃ': 'ㅂㅂ', 'ㅆ': 'ㅅㅅ', 'ㅉ': 'ㅈㅈ', 'ㄳ': 'ㄱㅅ', 'ㄵ': 'ㄴㅈ', 'ㄶ': 'ㄴㅎ',
+    'ㄺ': 'ㄹㄱ', 'ㄻ': 'ㄹㅁ', 'ㄼ': 'ㄹㅂ', 'ㄽ': 'ㄹㅅ', 'ㄾ': 'ㄹㅌ', 'ㄿ': 'ㄹㅍ', 'ㅀ': 'ㄹㅎ', 'ㅄ': 'ㅂㅅ'
+  };
+  // Vowels with a part below and a part to the right
+  const MIXED_VOWEL = { 'ㅘ': 'ㅗㅏ', 'ㅙ': 'ㅗㅐ', 'ㅚ': 'ㅗㅣ', 'ㅝ': 'ㅜㅓ', 'ㅞ': 'ㅜㅔ', 'ㅟ': 'ㅜㅣ', 'ㅢ': 'ㅡㅣ' };
+
   function mapJamoToBox(jamo, box) {
+    if (PAIR_JAMO[jamo]) {
+      const [x, y, w, h] = box;
+      const half = w * 0.56;
+      return [
+        ...mapJamoToBox(PAIR_JAMO[jamo][0], [x - w * 0.08, y, half, h]),
+        ...mapJamoToBox(PAIR_JAMO[jamo][1], [x + w * 0.52, y, half, h])
+      ];
+    }
     const strokes = JAMO_STROKES[jamo] || [];
     const [bx, by, bw, bh] = box;
     return strokes.map(pts =>
@@ -426,6 +506,16 @@ window.KidsVisuals = (() => {
     const isHorizVowel = ['ㅗ','ㅛ','ㅜ','ㅠ','ㅡ'].includes(jung);
     const hasBatchim = jong !== '';
     const isWideVowel = ['ㅐ','ㅒ','ㅔ','ㅖ'].includes(jung);
+
+    if (MIXED_VOWEL[jung]) {
+      const [low, right] = MIXED_VOWEL[jung];
+      return [
+        ...mapJamoToBox(cho, hasBatchim ? [62, 42, 92, 66] : [58, 56, 100, 90]),
+        ...mapJamoToBox(low, hasBatchim ? [46, 108, 124, 50] : [42, 152, 134, 72]),
+        ...mapJamoToBox(right, hasBatchim ? [182, 40, 66, 122] : [182, 50, 70, 196]),
+        ...(hasBatchim ? mapJamoToBox(jong, [94, 180, 112, 74]) : [])
+      ];
+    }
 
     let choBox, jungBox, jongBox;
     if (!hasBatchim && !isHorizVowel) {
@@ -459,7 +549,7 @@ window.KidsVisuals = (() => {
   function renderStrokeGuideSvg(ch) {
     const strokes = getCharStrokes(ch);
     if (!strokes.length) return '';
-    const durPerStroke = 0.72;
+    const durPerStroke = 0.95; // slow enough to watch the finger
     const badges = [];
     const strokeEls = strokes.map((pts, i) => {
       const d = ptsToPath(pts);
@@ -491,6 +581,14 @@ window.KidsVisuals = (() => {
       `;
     }).join('');
 
+    // A finger shows how each stroke is written, one after another
+    const fingerEls = strokes.map((pts, i) => {
+      const at = `${(i * durPerStroke).toFixed(2)}s`;
+      return `<text class="sg-finger" x="-9" y="26" visibility="hidden">👆
+        <set attributeName="visibility" to="visible" begin="${at}" dur="${durPerStroke}s"/>
+        <animateMotion begin="${at}" dur="${durPerStroke}s" fill="freeze" path="${ptsToPath(pts)}"/></text>`;
+    }).join('');
+
     return `
       <svg class="stroke-guide-svg" id="strokeGuideSvg" viewBox="0 0 300 300" aria-hidden="true">
         <defs>
@@ -500,6 +598,7 @@ window.KidsVisuals = (() => {
         </defs>
         ${strokeEls}
         ${badgeEls}
+        ${fingerEls}
       </svg>
     `;
   }
@@ -509,6 +608,7 @@ window.KidsVisuals = (() => {
     renderWaveform,
     getSceneVisualHtml,
     renderStrokeGuideSvg,
-    getCharStrokes
+    getCharStrokes,
+    guideSeconds: ch => getCharStrokes(ch).length * 0.95
   };
 })();
