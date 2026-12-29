@@ -103,11 +103,13 @@ function getSelectedKoreanVoice() {
 function cleanTextForTts(raw) {
   let s = String(raw || '');
   // Convert math symbols & placeholders to natural Korean speech
+  s = s.replace(/○는/g, '빈칸은').replace(/○와/g, '빈칸과').replace(/○를/g, '빈칸을').replace(/○가/g, '빈칸이').replace(/○로/g, '빈칸으로');
   s = s.replace(/○/g, '빈칸');
   s = s.replace(/(\d+)\s*\+\s*(\d+)/g, '$1 더하기 $2');
   s = s.replace(/(\d+)\s*-\s*(\d+)/g, '$1 빼기 $2');
   s = s.replace(/\s*\+\s*/g, ' 더하기 ');
   s = s.replace(/\s*-\s*/g, ' 빼기 ');
+  s = s.replace(/(\d)\s*=\s*/g, (_, d) => `${d}${'013678'.includes(d) ? '은' : '는'} `);
   s = s.replace(/\s*=\s*/g, '는 ');
   // Add gentle pause between sentences & strip stray emojis
   s = s.replace(/([.!?])\s*/g, '$1 ');
@@ -225,14 +227,23 @@ function norm(s) {
   return (s || '').replace(/[\s.,!?~"'·…]/g, '').toLowerCase();
 }
 
-function similarity(a, b) {
-  const x = norm(a), y = norm(b);
-  if (!x || !y) return 0;
-  if (x === y || y.includes(x) || x.includes(y)) return 1;
-  const setX = new Set(x.split(''));
-  let hit = 0;
-  for (const ch of y.split('')) if (setX.has(ch)) hit++;
-  return hit / Math.max(x.length, y.length);
+// Compare by jamo (ㄱ/ㅏ/ㄴ...) edit distance: order matters, but a slightly
+// mispronounced syllable only costs one jamo instead of the whole letter.
+function similarity(target, heard) {
+  const x = [...norm(target).normalize('NFD')];
+  const y = [...norm(heard).normalize('NFD')];
+  if (!x.length || !y.length) return 0;
+  if (y.join('').includes(x.join(''))) return 1;
+  let prev = y.map((_, j) => j + 1);
+  prev.unshift(0);
+  for (let i = 1; i <= x.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= y.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return 1 - prev[y.length] / Math.max(x.length, y.length);
 }
 
 function getCurrentDay() {
@@ -307,7 +318,7 @@ function nextTask(correct, reason) {
     fb.innerHTML = `<span style="color:#059669">정답이에요! 별 +1 ⭐</span>`;
     setMascotState('cheer', '우와! 정말 멋지게 해냈어!');
     launchConfetti(22);
-    speak('정답이에요! 정말 잘했어요.');
+    speak('정답이에요!');
   } else {
     state.failStreak += 1;
     state.wrongLog.push({ day: day.day, id: task.id, reason: reason || '재도전' });
@@ -338,7 +349,7 @@ function nextTask(correct, reason) {
     isAdvancing = false;
     saveState();
     render();
-  }, 1250);
+  }, correct ? 1600 : Math.max(3000, 1500 + (reason || '').length * 150)); // leave time to hear the explanation
 }
 
 function startSpeechForLine(targetSentence, onDone) {
@@ -359,17 +370,19 @@ function startSpeechForLine(targetSentence, onDone) {
   recognition = new SR();
   recognition.lang = 'ko-KR';
   recognition.interimResults = false;
-  recognition.maxAlternatives = 1;
+  recognition.maxAlternatives = 5;
   isListening = true;
   tr.textContent = '듣고 있어요... 크게 또박또박 읽어보세요!';
   setWaveMode('listening', '듣고 있어요! 큰 목소리로 읽어 봐요');
   setMascotState('listen', '우와, 잘 들을게! 천천히 읽어 줘!');
 
   recognition.onresult = (ev) => {
-    const heard = ev.results[0][0].transcript;
-    const score = similarity(targetSentence, heard);
+    // Use whichever recognition candidate is closest to the sentence
+    const { heard, score } = Array.from(ev.results[0])
+      .map(alt => ({ heard: alt.transcript, score: similarity(targetSentence, alt.transcript) }))
+      .reduce((best, cur) => (cur.score > best.score ? cur : best));
     tr.textContent = `들린 소리: "${heard}" (일치도 ${Math.round(score * 100)}%)`;
-    onDone(score >= 0.55, heard);
+    onDone(score >= 0.65, heard);
   };
   recognition.onerror = () => {
     tr.textContent = '음성 인식에 문제가 생겼어요. 다시 누르거나 [부모님 확인 O/X]를 써주세요.';
@@ -392,7 +405,7 @@ function replayStrokeGuide(targetChar) {
   if (svg && !showStrokeGuide) svg.classList.add('hidden');
 }
 
-function setupCanvas(targetChar, minCoverage = 0.25) {
+function setupCanvas(targetChar) {
   const canvas = document.getElementById('traceCanvas');
   traceCtx = canvas.getContext('2d');
   // Offscreen ink layer tracks ONLY user strokes regardless of chosen crayon color
@@ -401,16 +414,26 @@ function setupCanvas(targetChar, minCoverage = 0.25) {
   inkCanvas.height = canvas.height;
   const inkCtx = inkCanvas.getContext('2d');
   strokes = 0;
+  let traceFails = 0;
+  const guideStrokes = window.KidsVisuals.getCharStrokes(targetChar);
+  const drawGuide = (ctx, width, color) => {
+    ctx.save();
+    ctx.lineWidth = width;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = color;
+    guideStrokes.forEach(pts => {
+      ctx.beginPath();
+      pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.stroke();
+    });
+    ctx.restore();
+  };
 
   const paintCanvas = () => {
     traceCtx.clearRect(0, 0, canvas.width, canvas.height);
-    traceCtx.save();
-    traceCtx.fillStyle = '#e5e7eb';
-    traceCtx.font = 'bold 190px "Jua", "Noto Sans KR", "Malgun Gothic", sans-serif';
-    traceCtx.textAlign = 'center';
-    traceCtx.textBaseline = 'middle';
-    traceCtx.fillText(targetChar, canvas.width / 2, canvas.height / 2 + 12);
-    traceCtx.restore();
+    // Same strokes as the numbered guide, so the letter and the guide always line up
+    drawGuide(traceCtx, 24, '#e5e7eb');
     traceCtx.drawImage(inkCanvas, 0, 0);
   };
 
@@ -448,6 +471,7 @@ function setupCanvas(targetChar, minCoverage = 0.25) {
   const down = (e) => {
     e.preventDefault();
     drawing = true;
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
     const pt = pos(e);
     inkCtx.strokeStyle = currentCrayon;
     inkCtx.beginPath();
@@ -493,19 +517,63 @@ function setupCanvas(targetChar, minCoverage = 0.25) {
     e.target.textContent = showStrokeGuide ? '획순 숨기기' : '획순 보이기';
   };
   document.getElementById('checkCanvasBtn').onclick = () => {
-    const img = inkCtx.getImageData(0, 0, inkCanvas.width, inkCanvas.height).data;
-    let painted = 0;
-    for (let i = 3; i < img.length; i += 4) {
-      if (img[i] > 40) painted++;
+    const w = inkCanvas.width;
+    const h = inkCanvas.height;
+    const ink = inkCtx.getImageData(0, 0, w, h).data;
+    const hasInk = (x, y) => {
+      const px = Math.round(x), py = Math.round(y);
+      return px >= 0 && py >= 0 && px < w && py < h && ink[(py * w + px) * 4 + 3] > 40;
+    };
+    // Is there ink within a finger's width of this point on the guide?
+    const nearInk = (x, y) => {
+      if (hasInk(x, y)) return true;
+      for (let a = 0; a < 8; a++) {
+        const dx = Math.cos(a * Math.PI / 4), dy = Math.sin(a * Math.PI / 4);
+        if (hasInk(x + dx * 7, y + dy * 7) || hasInk(x + dx * 14, y + dy * 14)) return true;
+      }
+      return false;
+    };
+    const coverage = guideStrokes.map(pts => {
+      let hit = 0, total = 0;
+      for (let i = 1; i < pts.length; i++) {
+        const [x0, y0] = pts[i - 1], [x1, y1] = pts[i];
+        const steps = Math.max(1, Math.round(Math.hypot(x1 - x0, y1 - y0) / 5));
+        for (let k = 0; k <= steps; k++) {
+          total++;
+          if (nearInk(x0 + (x1 - x0) * k / steps, y0 + (y1 - y0) * k / steps)) hit++;
+        }
+      }
+      return total ? hit / total : 1;
+    });
+    // Share of ink far away from the letter (scribbling over the whole page)
+    const zone = document.createElement('canvas');
+    zone.width = w;
+    zone.height = h;
+    const zoneCtx = zone.getContext('2d');
+    drawGuide(zoneCtx, 72, '#000');
+    const near = zoneCtx.getImageData(0, 0, w, h).data;
+    let painted = 0, stray = 0;
+    for (let i = 3; i < ink.length; i += 4) {
+      if (ink[i] > 40) {
+        painted++;
+        if (near[i] < 40) stray++;
+      }
     }
-    const ratio = painted / (inkCanvas.width * inkCanvas.height);
-    const passThreshold = Math.max(0.014, Math.min(0.036, minCoverage * 0.08));
-    if (strokes >= 1 && ratio >= passThreshold) nextTask(true);
-    else {
-      playSfx('try');
-      setMascotState('encourage', '글자 위를 조금 더 크게 따라 써 볼까?');
-      document.getElementById('feedback').innerHTML = `<span style="color:#d97706">글자 위를 조금 더 따라 써볼까요?</span>`;
+    // Ease off after repeated tries so the child never gets stuck
+    const needed = traceFails >= 2 ? 0.35 : 0.6;
+    const missing = coverage.findIndex(c => c < needed);
+    const tooMessy = painted > 0 && stray / painted > (traceFails >= 2 ? 0.55 : 0.35);
+    if (strokes >= 1 && missing === -1 && !tooMessy) {
+      nextTask(true);
+      return;
     }
+    traceFails++;
+    playSfx('try');
+    const msg = strokes < 1 ? '손가락으로 회색 글자를 따라 써 볼까?'
+      : missing !== -1 ? `${missing + 1}번 선을 한 번 더 따라 써 볼까?`
+      : '지우고 회색 글자 위에만 써 볼까?';
+    setMascotState('encourage', msg);
+    document.getElementById('feedback').innerHTML = `<span style="color:#8f631f">${msg}</span>`;
   };
 }
 
@@ -531,6 +599,16 @@ function render() {
   currentLineIdx = 0;
   passedLines = new Set();
 
+  // Highlight matching watercolor guide card above
+  const gRead = document.getElementById('guideCardRead');
+  const gTrace = document.getElementById('guideCardTrace');
+  const gStar = document.getElementById('guideCardStar');
+  if (gRead && gTrace && gStar) {
+    gRead.classList.toggle('active', task.type === 'read_text');
+    gTrace.classList.toggle('active', task.type === 'trace_canvas');
+    gStar.classList.toggle('active', task.type === 'choice');
+  }
+
   let themeCls = 'theme-math';
   let subjectIcon = '🔢';
   if (task.type === 'read_text') { themeCls = 'theme-read'; subjectIcon = '📖'; }
@@ -553,9 +631,9 @@ function render() {
       ${writingPill}
     </div>
     ${window.KidsVisuals.renderMascot('idle', getDefaultMascotMessage(task))}
-    <div class="scene-box">
+    ${task.type === 'trace_canvas' ? '' : `<div class="scene-box">
       ${window.KidsVisuals.getSceneVisualHtml(task)}
-    </div>
+    </div>`}
   `;
 
   if (task.type === 'choice') {
@@ -639,6 +717,9 @@ function render() {
           nextTask(true);
         } else {
           btn.classList.add('picked-bad');
+          card.querySelectorAll('.choice-btn').forEach(b => {
+            if (b.dataset.ans === task.answer) b.classList.add('picked-ok');
+          });
           nextTask(false, task.explain || `정답은 ${task.answer}예요.`);
         }
       };
@@ -654,33 +735,46 @@ function render() {
     document.querySelectorAll('.line-chip').forEach((chip, i) => {
       chip.onclick = () => speak(task.sentences[i]);
     });
-    const ratioNeeded = task.passRatio || task.threshold || 0.6;
+    const ratioNeeded = task.mode === 'paragraph' ? Math.max(0.7, task.passRatio || 0.7) : (task.threshold || 0.65);
     document.getElementById('micBtn').onclick = () => {
       const target = task.sentences[currentLineIdx];
       startSpeechForLine(target, (ok) => {
         if (ok) {
           passedLines.add(currentLineIdx);
           state.failStreak = 0;
+          document.querySelectorAll('.line-chip').forEach(el => el.classList.remove('hint-pulse'));
           if (passedLines.size >= Math.ceil(task.sentences.length * ratioNeeded)) {
             nextTask(true);
           } else {
             currentLineIdx = (currentLineIdx + 1) % task.sentences.length;
             refreshLines();
             setMascotState('cheer', '잘 읽었어! 다음 줄도 읽어 보자.');
-            document.getElementById('feedback').innerHTML = `<span style="color:var(--ok)">좋아요! 다음 줄도 읽어볼까요?</span>`;
+            document.getElementById('feedback').innerHTML = `<span style="color:#3d7553">좋아요! 다음 줄도 읽어볼까요?</span>`;
           }
         } else {
           state.failStreak += 1;
-          if (state.failStreak >= 2) document.getElementById('fallbackBox').style.display = 'flex';
-          setMascotState('encourage', '한 번 더 또박또박 읽어 볼까?');
-          document.getElementById('feedback').innerHTML = `<span style="color:var(--warn)">한 번 더 또박또박 읽어볼까요?</span>`;
+          if (state.failStreak >= 2) {
+            const activeChip = document.querySelector(`.line-chip[data-i="${currentLineIdx}"]`);
+            if (activeChip) activeChip.classList.add('hint-pulse');
+            document.getElementById('fallbackBox').style.display = 'flex';
+            setMascotState('encourage', '아빠·엄마랑 같이 읽어 볼까요? 파란 줄을 눌러 들어봐도 좋아요!');
+          } else {
+            setMascotState('encourage', '한 번 더 또박또박 읽어 볼까?');
+          }
+          document.getElementById('feedback').innerHTML = `<span style="color:#8f631f">한 번 더 또박또박 읽어볼까요?</span>`;
         }
       });
     };
     document.getElementById('parentO').onclick = () => nextTask(true);
-    document.getElementById('parentX').onclick = () => nextTask(false, '다음에 다시 읽어봐요.');
+    document.getElementById('parentX').onclick = () => {
+      state.failStreak = 0;
+      document.getElementById('fallbackBox').style.display = 'none';
+      document.getElementById('transcript').textContent = '';
+      document.getElementById('feedback').textContent = '';
+      setMascotState('encourage', '좋아, 마이크를 누르고 다시 읽어 보자!');
+    };
   } else if (task.type === 'trace_canvas') {
-    setupCanvas(task.target, task.minCoverage || 0.25);
+    setupCanvas(task.target);
   }
 }
 

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
-  <meta name="theme-color" content="#ffb74d" />
+  <meta name="theme-color" content="#f9f3e6" />
   <meta name="description" content="예비 초등 1학년을 위한 1~2월 40일 맞춤형 입학 준비 학습 PWA" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -15,16 +15,7 @@
   <title>오늘의 입학 준비 미션</title>
 </head>
 <body>
-  <!-- Soft floating storybook background decorations -->
-  <div class="bg-sky-decor" aria-hidden="true">
-    <span class="bg-cloud c1"></span>
-    <span class="bg-cloud c2"></span>
-    <span class="bg-cloud c3"></span>
-    <span class="bg-dot d1">★</span>
-    <span class="bg-dot d2">●</span>
-    <span class="bg-dot d3">✦</span>
-    <span class="bg-dot d4">♥</span>
-  </div>
+  <div class="bg-paper-glow" aria-hidden="true"></div>
 
   <div class="app">
     <header class="topbar">
@@ -40,23 +31,35 @@
         </div>
       </div>
       <div class="progress-wrap" aria-label="전체 40일 진행률">
-        <span class="prog-ico" aria-hidden="true">🚀</span>
+        <span class="prog-ico" aria-hidden="true">🌱</span>
         <div class="progress-track">
-          <div class="progress-fill" id="progressFill" style="width:0%">
-            <span class="prog-sparkle" aria-hidden="true">✨</span>
-          </div>
+          <div class="progress-fill" id="progressFill" style="width:0%"></div>
         </div>
         <span class="progress-text" id="progressText">0 / 40일</span>
       </div>
     </header>
 
-    <div class="guide-ribbon" aria-label="오늘의 학습 흐름">
-      <span class="g-pill gp-read">🎤 크게 읽기</span>
-      <span class="g-arrow" aria-hidden="true">›</span>
-      <span class="g-pill gp-trace">🖍️ 획순 따라쓰기</span>
-      <span class="g-arrow" aria-hidden="true">›</span>
-      <span class="g-pill gp-star">⭐ 별 모으기</span>
-    </div>
+    <!-- Watercolor Picture-Book Guide Cards -->
+    <section class="guide-cards" aria-label="어떻게 하는지 그림으로 안내">
+      <div class="guide-card" id="guideCardRead">
+        <div class="guide-img-wrap">
+          <img src="./images/guide-read.png" alt="곰돌이가 마이크를 들고 소리 내어 읽는 그림" />
+        </div>
+        <span class="guide-label">소리 내어 읽기</span>
+      </div>
+      <div class="guide-card" id="guideCardTrace">
+        <div class="guide-img-wrap">
+          <img src="./images/guide-trace.png" alt="토끼와 손가락이 태블릿에서 글자 가를 따라 쓰는 그림" />
+        </div>
+        <span class="guide-label">따라쓰기</span>
+      </div>
+      <div class="guide-card" id="guideCardStar">
+        <div class="guide-img-wrap">
+          <img src="./images/guide-star.png" alt="별 주머니를 멘 곰돌이가 별을 받으며 기뻐하는 그림" />
+        </div>
+        <span class="guide-label">별 모으기</span>
+      </div>
+    </section>
 
     <main class="card" id="taskCard"></main>
   </div>
@@ -65,17 +68,17 @@
 
   <div class="modal-backdrop" id="celebrateModal" role="dialog" aria-modal="true" aria-labelledby="celebrateTitle">
     <div class="modal celebrate-modal">
-      <div class="celebrate-trophy" aria-hidden="true">🏆</div>
+      <img src="./images/guide-star.png" alt="별 보상을 받으며 기뻐하는 곰돌이" class="celebrate-art" />
       <h2 id="celebrateTitle">오늘의 미션 완료!</h2>
       <p id="celebrateDesc"></p>
       <div class="celebrate-stars" id="celebrateStars"></div>
-      <button class="primary celebrate-btn" id="celebrateNextBtn" type="button">다음 날 만나러 가기 🚀</button>
+      <button class="primary celebrate-btn" id="celebrateNextBtn" type="button">다음 날 만나러 가기</button>
     </div>
   </div>
 
   <div class="modal-backdrop" id="parentModal" role="dialog" aria-modal="true" aria-labelledby="parentTitle">
     <div class="modal">
-      <h3 id="parentTitle" style="margin:0 0 8px;">⚙️ 학부모 설정</h3>
+      <h3 id="parentTitle" style="margin:0 0 8px;">학부모 설정</h3>
       <p id="statsText" style="margin:0 0 12px;color:var(--muted);line-height:1.5;"></p>
       <label class="toggle-row">
         <input type="checkbox" id="hardWriteToggle" />

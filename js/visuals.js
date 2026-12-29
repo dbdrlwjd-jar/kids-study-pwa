@@ -1,69 +1,21 @@
-/* Visual components: Mascot "별이", Voice Waveform, Emotion/School/Math/Clock SVG cards, and Hangul Stroke-Order Guide */
+/* Visual components: Mascot (bear/bunny), Voice Waveform, Emotion/School/Math/Clock SVG cards, and Hangul Stroke-Order Guide */
 
 window.KidsVisuals = (() => {
-  // ===== 1. Study Buddy Mascot ("별이") =====
+  // ===== 1. Study Buddy Mascot (Watercolor Bear & Bunny!) =====
   function renderMascot(mood = 'idle', speech = '') {
-    const eyes = {
-      idle: `<circle cx="38" cy="48" r="4.2" fill="#1e293b"/><circle cx="62" cy="48" r="4.2" fill="#1e293b"/>
-             <circle cx="39.4" cy="46.4" r="1.4" fill="#fff"/><circle cx="63.4" cy="46.4" r="1.4" fill="#fff"/>`,
-      listen: `<circle cx="38" cy="47" r="4.8" fill="#1e293b"/><circle cx="62" cy="47" r="4.8" fill="#1e293b"/>
-               <circle cx="39.6" cy="45.2" r="1.6" fill="#fff"/><circle cx="63.6" cy="45.2" r="1.6" fill="#fff"/>`,
-      speak: `<circle cx="38" cy="48" r="4.2" fill="#1e293b"/><circle cx="62" cy="48" r="4.2" fill="#1e293b"/>
-              <circle cx="39.4" cy="46.4" r="1.4" fill="#fff"/><circle cx="63.4" cy="46.4" r="1.4" fill="#fff"/>`,
-      cheer: `<path d="M32 49 Q38 41 44 49" fill="none" stroke="#1e293b" stroke-width="3.6" stroke-linecap="round"/>
-              <path d="M56 49 Q62 41 68 49" fill="none" stroke="#1e293b" stroke-width="3.6" stroke-linecap="round"/>`,
-      encourage: `<circle cx="38" cy="49" r="4" fill="#1e293b"/><circle cx="62" cy="49" r="4" fill="#1e293b"/>
-                  <path d="M32 41 Q38 38 43 41" fill="none" stroke="#9a3412" stroke-width="2.2" stroke-linecap="round"/>
-                  <path d="M57 41 Q62 38 68 41" fill="none" stroke="#9a3412" stroke-width="2.2" stroke-linecap="round"/>`
-    }[mood] || '';
-
-    const mouth = {
-      idle: `<path d="M44 58 Q50 64 56 58" fill="none" stroke="#9a3412" stroke-width="3" stroke-linecap="round"/>`,
-      listen: `<ellipse cx="50" cy="60" rx="4.5" ry="3.5" fill="#fb7185"/>`,
-      speak: `<ellipse class="mascot-mouth-talk" cx="50" cy="60" rx="5" ry="4.5" fill="#fb7185"/>`,
-      cheer: `<path d="M40 56 Q50 69 60 56 Z" fill="#fb7185" stroke="#9a3412" stroke-width="2" stroke-linejoin="round"/>`,
-      encourage: `<path d="M43 60 Q50 64 57 60" fill="none" stroke="#9a3412" stroke-width="3" stroke-linecap="round"/>`
-    }[mood] || '';
-
-    const sparkles = mood === 'cheer' ? `
-      <g class="mascot-sparkles">
-        <path d="M12 22 L14 16 L16 22 L22 24 L16 26 L14 32 L12 26 L6 24 Z" fill="#facc15"/>
-        <path d="M84 18 L86 12 L88 18 L94 20 L88 22 L86 28 L84 22 L78 20 Z" fill="#f97316"/>
-        <circle cx="20" cy="70" r="3.5" fill="#38bdf8"/>
-        <circle cx="84" cy="68" r="3.5" fill="#4ade80"/>
-      </g>` : '';
-
-    const soundWave = mood === 'listen' ? `
-      <g class="mascot-ear-wave">
-        <path d="M10 42 Q5 50 10 58" fill="none" stroke="#ff8a3d" stroke-width="2.5" stroke-linecap="round"/>
-        <path d="M90 42 Q95 50 90 58" fill="none" stroke="#ff8a3d" stroke-width="2.5" stroke-linecap="round"/>
-      </g>` : '';
-
+    let imgSrc = './images/mascot-bear.png';
+    let altText = '응원하는 곰돌이';
+    if (mood === 'cheer') {
+      imgSrc = './images/mascot-cheer.png';
+      altText = '별을 받으며 기뻐하는 곰돌이';
+    } else if (mood === 'listen') {
+      imgSrc = './images/mascot-bunny.png';
+      altText = '귀 기울여 듣는 토끼';
+    }
     return `
       <div class="mascot-bar mood-${mood}" id="mascotBar">
-        <div class="mascot-avatar" aria-hidden="true">
-          <svg viewBox="0 0 100 92" width="68" height="62">
-            ${sparkles}
-            ${soundWave}
-            <!-- Ears -->
-            <ellipse class="ear-l" cx="30" cy="24" rx="11" ry="20" transform="rotate(-14 30 24)" fill="#fed7aa" stroke="#ea580c" stroke-width="2.5"/>
-            <ellipse cx="30" cy="25" rx="5.5" ry="12" transform="rotate(-14 30 25)" fill="#fda4af" opacity="0.65"/>
-            <ellipse class="ear-r" cx="70" cy="24" rx="11" ry="20" transform="rotate(14 70 24)" fill="#fed7aa" stroke="#ea580c" stroke-width="2.5"/>
-            <ellipse cx="70" cy="25" rx="5.5" ry="12" transform="rotate(14 70 25)" fill="#fda4af" opacity="0.65"/>
-            <!-- Head -->
-            <ellipse cx="50" cy="52" rx="31" ry="27" fill="#fff7ed" stroke="#ea580c" stroke-width="2.5"/>
-            <!-- Star hairpin -->
-            <path d="M50 25 L52.3 30 L57.7 30.5 L53.6 34.1 L54.8 39.4 L50 36.6 L45.2 39.4 L46.4 34.1 L42.3 30.5 L47.7 30 Z" fill="#facc15" stroke="#d97706" stroke-width="1.2"/>
-            <!-- Rosy cheeks -->
-            <ellipse cx="29" cy="56" rx="5.5" ry="3.2" fill="#fda4af" opacity="0.75"/>
-            <ellipse cx="71" cy="56" rx="5.5" ry="3.2" fill="#fda4af" opacity="0.75"/>
-            ${eyes}
-            ${mouth}
-            <!-- Little scarf / hands -->
-            <path d="M32 76 Q50 86 68 76" fill="#ff8a3d" stroke="#c2410c" stroke-width="2"/>
-            <circle cx="24" cy="72" r="6" fill="#fed7aa" stroke="#ea580c" stroke-width="2"/>
-            <circle cx="76" cy="72" r="6" fill="#fed7aa" stroke="#ea580c" stroke-width="2"/>
-          </svg>
+        <div class="mascot-avatar">
+          <img src="${imgSrc}" alt="${altText}" />
         </div>
         <div class="mascot-bubble" id="mascotBubble">${speech || '오늘도 신나게 시작해 볼까?'}</div>
       </div>
@@ -421,6 +373,11 @@ window.KidsVisuals = (() => {
   const JONG_LIST = ['','ㄱ','ㄲ','ㄳ','ㄴ','ㄵ','ㄶ','ㄷ','ㄹ','ㄺ','ㄻ','ㄼ','ㄽ','ㄾ','ㄿ','ㅀ','ㅁ','ㅂ','ㅄ','ㅅ','ㅆ','ㅇ','ㅈ','ㅊ','ㅋ','ㅌ','ㅍ','ㅎ'];
 
   // Normalized stroke polylines in [0..1] x [0..1], in standard Korean stroke order
+  // Counter-clockwise circle starting at the top, the way ㅇ is written
+  const ring = (cx, cy, rx, ry) => Array.from({ length: 25 }, (_, i) => {
+    const t = (i / 24) * Math.PI * 2;
+    return [cx - Math.sin(t) * rx, cy - Math.cos(t) * ry];
+  });
   const JAMO_STROKES = {
     'ㄱ': [ [[0.14,0.16],[0.86,0.16],[0.84,0.88]] ],
     'ㄴ': [ [[0.18,0.14],[0.18,0.84],[0.88,0.84]] ],
@@ -429,13 +386,13 @@ window.KidsVisuals = (() => {
     'ㅁ': [ [[0.18,0.16],[0.18,0.84]], [[0.18,0.16],[0.84,0.16],[0.84,0.84]], [[0.18,0.84],[0.84,0.84]] ],
     'ㅂ': [ [[0.18,0.12],[0.18,0.86]], [[0.82,0.12],[0.82,0.86]], [[0.18,0.48],[0.82,0.48]], [[0.18,0.84],[0.82,0.84]] ],
     'ㅅ': [ [[0.50,0.14],[0.16,0.84]], [[0.48,0.40],[0.86,0.84]] ],
-    'ㅇ': [ [[0.50,0.14],[0.24,0.24],[0.14,0.50],[0.24,0.76],[0.50,0.86],[0.76,0.76],[0.86,0.50],[0.76,0.24],[0.50,0.14]] ],
+    'ㅇ': [ ring(0.50, 0.50, 0.36, 0.36) ],
     'ㅈ': [ [[0.16,0.18],[0.84,0.18],[0.18,0.86]], [[0.52,0.48],[0.86,0.86]] ],
     'ㅊ': [ [[0.50,0.06],[0.50,0.22]], [[0.16,0.28],[0.84,0.28],[0.18,0.88]], [[0.52,0.52],[0.86,0.88]] ],
     'ㅋ': [ [[0.16,0.16],[0.86,0.16],[0.82,0.88]], [[0.18,0.50],[0.82,0.50]] ],
     'ㅌ': [ [[0.18,0.16],[0.84,0.16]], [[0.18,0.50],[0.82,0.50]], [[0.18,0.16],[0.18,0.84],[0.86,0.84]] ],
     'ㅍ': [ [[0.14,0.18],[0.86,0.18]], [[0.34,0.18],[0.34,0.82]], [[0.66,0.18],[0.66,0.82]], [[0.14,0.82],[0.86,0.82]] ],
-    'ㅎ': [ [[0.50,0.04],[0.50,0.20]], [[0.14,0.28],[0.86,0.28]], [[0.50,0.38],[0.26,0.48],[0.20,0.66],[0.28,0.84],[0.50,0.92],[0.72,0.84],[0.80,0.66],[0.74,0.48],[0.50,0.38]] ],
+    'ㅎ': [ [[0.50,0.04],[0.50,0.20]], [[0.14,0.28],[0.86,0.28]], ring(0.50, 0.65, 0.30, 0.27) ],
     // Vowels
     'ㅏ': [ [[0.34,0.08],[0.34,0.92]], [[0.34,0.48],[0.84,0.48]] ],
     'ㅐ': [ [[0.24,0.08],[0.24,0.92]], [[0.24,0.48],[0.68,0.48]], [[0.72,0.08],[0.72,0.92]] ],
@@ -503,13 +460,31 @@ window.KidsVisuals = (() => {
     const strokes = getCharStrokes(ch);
     if (!strokes.length) return '';
     const durPerStroke = 0.72;
+    const badges = [];
     const strokeEls = strokes.map((pts, i) => {
       const d = ptsToPath(pts);
-      const [sx, sy] = pts[0];
+      // Slide the number along its stroke when an earlier number already sits there
+      const [x0, y0] = pts[0];
+      const [x1, y1] = pts[1];
+      const len = Math.hypot(x1 - x0, y1 - y0) || 1;
+      let sx = x0, sy = y0;
+      for (let d = 0; d <= len && badges.some(([bx, by]) => Math.hypot(bx - sx, by - sy) < 21); d += 3) {
+        sx = x0 + ((x1 - x0) * d) / len;
+        sy = y0 + ((y1 - y0) * d) / len;
+      }
+      badges.push([sx, sy]);
       const delay = (i * durPerStroke).toFixed(2);
       return `
         <g class="sg-stroke" style="--d:${delay}s; --dur:${durPerStroke}s;">
           <path d="${d}" pathLength="100" class="sg-path" />
+        </g>
+      `;
+    }).join('');
+    // Numbers go in a second pass so later strokes never cover them
+    const badgeEls = badges.map(([sx, sy], i) => {
+      const delay = (i * durPerStroke).toFixed(2);
+      return `
+        <g style="--d:${delay}s;">
           <circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="10.5" class="sg-badge" />
           <text x="${sx.toFixed(1)}" y="${(sy + 4).toFixed(1)}" text-anchor="middle" class="sg-num">${i + 1}</text>
         </g>
@@ -524,6 +499,7 @@ window.KidsVisuals = (() => {
           </marker>
         </defs>
         ${strokeEls}
+        ${badgeEls}
       </svg>
     `;
   }

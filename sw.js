@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kids-study-v5';
+const CACHE_NAME = 'kids-study-v7';
 const ASSETS = [
   './',
   './index.html',
@@ -9,13 +9,19 @@ const ASSETS = [
   './data/schedule-40d.json',
   './icons/icon.svg',
   './icons/icon-192.png',
-  './icons/icon-512.png'
+  './icons/icon-512.png',
+  './images/guide-read.png',
+  './images/guide-trace.png',
+  './images/guide-star.png',
+  './images/mascot-bear.png',
+  './images/mascot-bunny.png',
+  './images/mascot-cheer.png'
 ];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(ASSETS))
+      .then((cache) => cache.addAll(ASSETS.map((url) => new Request(url, { cache: 'reload' }))))
       .then(() => self.skipWaiting())
   );
 });
