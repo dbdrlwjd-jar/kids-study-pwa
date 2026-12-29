@@ -1,0 +1,15 @@
+# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs & temp
+*.log
+npm-debug.log*
+.cache/
+
+# Tooling / deploy artifacts
+node_modules/
+.wrangler/
+.env
+.env.*

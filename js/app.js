@@ -1,0 +1,558 @@
+const STORAGE_KEY = 'kids_study_pwa_state_v1';
+const PARENT_PIN = '1234';
+
+let schedule = null;
+let state = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null') || {
+  dayIndex: 0,
+  taskIndex: 0,
+  stars: 0,
+  completedDays: [],
+  wrongLog: [],
+  failStreak: 0,
+  disableHardWriting: false
+};
+
+let currentLineIdx = 0;
+let passedLines = new Set();
+let recognition = null;
+let isListening = false;
+let isAdvancing = false;
+let strokes = 0;
+let traceCtx = null;
+let drawing = false;
+let showStrokeGuide = true;
+
+function esc(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function saveState() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+function setMascotState(mood, message) {
+  const bar = document.getElementById('mascotBar');
+  const bubble = document.getElementById('mascotBubble');
+  if (!bar) return;
+  bar.className = `mascot-bar mood-${mood}`;
+  if (bubble && message) bubble.textContent = message;
+  // Re-render avatar SVG for eyes/mouth/sparkles
+  const avatar = bar.querySelector('.mascot-avatar');
+  if (avatar && window.KidsVisuals) {
+    const temp = document.createElement('div');
+    temp.innerHTML = window.KidsVisuals.renderMascot(mood, message || '');
+    const nextAvatar = temp.querySelector('.mascot-avatar');
+    if (nextAvatar) avatar.replaceWith(nextAvatar);
+  }
+}
+
+function setWaveMode(mode, label) {
+  const wave = document.getElementById('voiceWave');
+  const waveLabel = document.getElementById('waveLabel');
+  if (!wave) return;
+  wave.className = `voice-wave ${mode}`;
+  if (waveLabel && label) waveLabel.textContent = label;
+}
+
+function launchConfetti(count = 28) {
+  const layer = document.getElementById('confettiLayer');
+  if (!layer) return;
+  const colors = ['#ff8a3d', '#facc15', '#38bdf8', '#4ade80', '#fb7185', '#a78bfa'];
+  for (let i = 0; i < count; i++) {
+    const el = document.createElement('span');
+    el.className = 'confetti-piece';
+    el.style.left = `${Math.random() * 100}%`;
+    el.style.background = colors[i % colors.length];
+    el.style.setProperty('--cdur', `${1.3 + Math.random() * 1.1}s`);
+    el.style.setProperty('--cdelay', `${Math.random() * 0.35}s`);
+    layer.appendChild(el);
+    setTimeout(() => el.remove(), 2900);
+  }
+}
+
+function speak(text) {
+  if (!('speechSynthesis' in window)) return;
+  window.speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'ko-KR';
+  u.rate = 0.94;
+  u.onstart = () => {
+    setWaveMode('speaking', '소리를 잘 들어 보세요!');
+    setMascotState('speak', '잘 듣고 따라 해 볼까?');
+  };
+  u.onend = () => {
+    if (!isListening) {
+      setWaveMode('idle', '마이크를 누르면 파형이 움직여요');
+      setMascotState('idle', '이제 천천히 도전해 보자!');
+    }
+  };
+  u.onerror = () => {
+    if (!isListening) setWaveMode('idle', '마이크를 누르면 파형이 움직여요');
+  };
+  window.speechSynthesis.speak(u);
+}
+
+function norm(s) {
+  return (s || '').replace(/[\s.,!?~"'·…]/g, '').toLowerCase();
+}
+
+function similarity(a, b) {
+  const x = norm(a), y = norm(b);
+  if (!x || !y) return 0;
+  if (x === y || y.includes(x) || x.includes(y)) return 1;
+  const setX = new Set(x.split(''));
+  let hit = 0;
+  for (const ch of y.split('')) if (setX.has(ch)) hit++;
+  return hit / Math.max(x.length, y.length);
+}
+
+function getCurrentDay() {
+  return schedule.days[state.dayIndex % schedule.days.length];
+}
+
+function getCurrentTask() {
+  const day = getCurrentDay();
+  let tasks = day.tasks;
+  if (state.disableHardWriting) {
+    tasks = tasks.filter(t => !(t.type === 'trace_canvas' && t.writingMode !== 'light'));
+  }
+  if (!tasks.length) tasks = day.tasks;
+  const safeIdx = state.taskIndex % tasks.length;
+  return { day, tasks, task: tasks[safeIdx], safeIdx };
+}
+
+function renderTopbar() {
+  const day = getCurrentDay();
+  document.getElementById('dayBadge').textContent = `Day ${day.day} · ${day.title}`;
+  document.getElementById('starBadge').textContent = `⭐ ${state.stars}`;
+  const sel = document.getElementById('daySelect');
+  sel.innerHTML = schedule.days.map((d, i) => {
+    const doneMark = state.completedDays.includes(d.day) ? '✓ ' : '';
+    return `<option value="${i}" ${i === state.dayIndex ? 'selected' : ''}>${doneMark}Day ${d.day} (${d.week}주)</option>`;
+  }).join('');
+
+  const doneCount = state.completedDays.length;
+  const pct = Math.min(100, Math.round((doneCount / schedule.days.length) * 100));
+  const fill = document.getElementById('progressFill');
+  const text = document.getElementById('progressText');
+  if (fill) fill.style.width = `${pct}%`;
+  if (text) text.textContent = `${doneCount} / ${schedule.days.length}일`;
+}
+
+function showDayCompleteModal(day, bonusStars, isNewComplete) {
+  launchConfetti(44);
+  document.getElementById('celebrateTitle').textContent =
+    day.day === schedule.days.length ? '40일 완주! 입학을 축하해!' : `Day ${day.day} 미션 완료!`;
+  document.getElementById('celebrateDesc').textContent = isNewComplete
+    ? `정말 대단해요! 보너스 별 +${bonusStars}개를 받았어요.`
+    : `복습까지 멋지게 끝냈어요! 계속 잘하고 있어요.`;
+  document.getElementById('celebrateStars').textContent = '⭐'.repeat(Math.min(5, Math.ceil(bonusStars / 2)));
+  const modal = document.getElementById('celebrateModal');
+  modal.classList.add('open');
+  document.getElementById('celebrateNextBtn').onclick = () => {
+    modal.classList.remove('open');
+    state.taskIndex = 0;
+    state.dayIndex = (state.dayIndex + 1) % schedule.days.length;
+    state.failStreak = 0;
+    isAdvancing = false;
+    saveState();
+    render();
+  };
+}
+
+function nextTask(correct, reason) {
+  if (isAdvancing) return;
+  isAdvancing = true;
+
+  const { day, tasks, task } = getCurrentTask();
+  const fb = document.getElementById('feedback');
+  document.querySelectorAll('.choice-btn, #checkCanvasBtn, #parentO, #parentX').forEach(b => b.disabled = true);
+
+  if (correct) {
+    state.stars += 1;
+    state.failStreak = 0;
+    fb.innerHTML = `<span style="color:var(--ok)">정답이에요! 별 +1 ⭐</span>`;
+    setMascotState('cheer', '우와! 정말 멋지게 해냈어!');
+    launchConfetti(18);
+    speak('정답이에요! 정말 잘했어요.');
+  } else {
+    state.failStreak += 1;
+    state.wrongLog.push({ day: day.day, id: task.id, reason: reason || '재도전' });
+    fb.innerHTML = `<span style="color:var(--warn)">${esc(reason || '다시 해볼까요?')}</span>`;
+    setMascotState('encourage', '괜찮아! 다음에 꼭 맞힐 수 있어.');
+    speak(reason || '다시 해볼까요?');
+  }
+  saveState();
+  renderTopbar();
+
+  setTimeout(() => {
+    const nextIdx = state.taskIndex + 1;
+    if (nextIdx >= tasks.length) {
+      const isNew = !state.completedDays.includes(day.day);
+      const bonus = day.rewardStars || 3;
+      if (isNew) {
+        state.completedDays.push(day.day);
+        state.stars += bonus;
+      }
+      saveState();
+      renderTopbar();
+      showDayCompleteModal(day, bonus, isNew);
+      return;
+    }
+    state.taskIndex = nextIdx;
+    state.failStreak = 0;
+    isAdvancing = false;
+    saveState();
+    render();
+  }, 1250);
+}
+
+function startSpeechForLine(targetSentence, onDone) {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const tr = document.getElementById('transcript');
+  if (!SR) {
+    tr.textContent = '이 브라우저는 음성 인식을 지원하지 않아요. 아래 [부모님 확인 O/X]를 눌러주세요.';
+    document.getElementById('fallbackBox').style.display = 'flex';
+    setWaveMode('idle', '부모님 확인으로 완료할 수 있어요');
+    return;
+  }
+  if (isListening && recognition) {
+    recognition.stop();
+    return;
+  }
+  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+
+  recognition = new SR();
+  recognition.lang = 'ko-KR';
+  recognition.interimResults = false;
+  recognition.maxAlternatives = 1;
+  isListening = true;
+  tr.textContent = '듣고 있어요... 크게 또박또박 읽어보세요!';
+  setWaveMode('listening', '듣고 있어요! 큰 목소리로 읽어 봐요');
+  setMascotState('listen', '우와, 잘 들을게! 천천히 읽어 줘!');
+
+  recognition.onresult = (ev) => {
+    const heard = ev.results[0][0].transcript;
+    const score = similarity(targetSentence, heard);
+    tr.textContent = `들린 소리: "${heard}" (일치도 ${Math.round(score * 100)}%)`;
+    onDone(score >= 0.55, heard);
+  };
+  recognition.onerror = () => {
+    tr.textContent = '음성 인식에 문제가 생겼어요. 다시 누르거나 [부모님 확인 O/X]를 써주세요.';
+    document.getElementById('fallbackBox').style.display = 'flex';
+    setWaveMode('idle', '다시 누르거나 부모님 확인을 써주세요');
+    setMascotState('encourage', '괜찮아! 다시 한 번 눌러 보자.');
+  };
+  recognition.onend = () => {
+    isListening = false;
+    if (!isAdvancing) setWaveMode('idle', '마이크를 누르면 파형이 움직여요');
+  };
+  recognition.start();
+}
+
+function replayStrokeGuide(targetChar) {
+  const holder = document.getElementById('strokeGuideLayer');
+  if (!holder || !window.KidsVisuals) return;
+  holder.innerHTML = window.KidsVisuals.renderStrokeGuideSvg(targetChar);
+  const svg = holder.querySelector('.stroke-guide-svg');
+  if (svg && !showStrokeGuide) svg.classList.add('hidden');
+}
+
+function setupCanvas(targetChar, minCoverage = 0.25) {
+  const canvas = document.getElementById('traceCanvas');
+  traceCtx = canvas.getContext('2d');
+  strokes = 0;
+
+  const drawGuide = () => {
+    traceCtx.clearRect(0, 0, canvas.width, canvas.height);
+    traceCtx.save();
+    traceCtx.fillStyle = '#e2e8f0';
+    traceCtx.font = 'bold 190px "Noto Sans KR", "Malgun Gothic", sans-serif';
+    traceCtx.textAlign = 'center';
+    traceCtx.textBaseline = 'middle';
+    traceCtx.fillText(targetChar, canvas.width / 2, canvas.height / 2 + 12);
+    traceCtx.restore();
+    traceCtx.lineWidth = 18;
+    traceCtx.lineCap = 'round';
+    traceCtx.lineJoin = 'round';
+    traceCtx.strokeStyle = '#ff8a3d';
+    strokes = 0;
+  };
+  drawGuide();
+  replayStrokeGuide(targetChar);
+
+  const pos = (e) => {
+    const r = canvas.getBoundingClientRect();
+    const p = e.touches ? e.touches[0] : e;
+    return {
+      x: (p.clientX - r.left) * (canvas.width / r.width),
+      y: (p.clientY - r.top) * (canvas.height / r.height)
+    };
+  };
+  const down = (e) => {
+    e.preventDefault();
+    drawing = true;
+    const pt = pos(e);
+    traceCtx.beginPath();
+    traceCtx.moveTo(pt.x, pt.y);
+    traceCtx.lineTo(pt.x + 0.1, pt.y + 0.1);
+    traceCtx.stroke();
+    strokes++;
+    setMascotState('cheer', '좋아좋아! 천천히 따라 써 보자.');
+  };
+  const move = (e) => {
+    if (!drawing) return;
+    e.preventDefault();
+    const pt = pos(e);
+    traceCtx.lineTo(pt.x, pt.y);
+    traceCtx.stroke();
+  };
+  const up = () => { drawing = false; };
+
+  canvas.onpointerdown = down;
+  canvas.onpointermove = move;
+  canvas.onpointerup = up;
+  canvas.onpointercancel = up;
+
+  document.getElementById('clearCanvasBtn').onclick = () => {
+    drawGuide();
+    setMascotState('idle', '깨끗이 지웠어! 다시 따라 써 보자.');
+  };
+  document.getElementById('replayStrokeBtn').onclick = () => {
+    showStrokeGuide = true;
+    document.getElementById('toggleGuideBtn').textContent = '획순 숨기기';
+    replayStrokeGuide(targetChar);
+    setMascotState('speak', '파란 번호 순서대로 써 보면 쉬워요!');
+  };
+  document.getElementById('toggleGuideBtn').onclick = (e) => {
+    showStrokeGuide = !showStrokeGuide;
+    const svg = document.getElementById('strokeGuideSvg');
+    if (svg) svg.classList.toggle('hidden', !showStrokeGuide);
+    e.target.textContent = showStrokeGuide ? '획순 숨기기' : '획순 보이기';
+  };
+  document.getElementById('checkCanvasBtn').onclick = () => {
+    const img = traceCtx.getImageData(0, 0, canvas.width, canvas.height).data;
+    let painted = 0;
+    for (let i = 0; i < img.length; i += 4) {
+      if (img[i] > 220 && img[i + 1] < 185 && img[i + 2] < 130) painted++;
+    }
+    const ratio = painted / (canvas.width * canvas.height);
+    // Kid-friendly threshold scaled gently from minCoverage
+    const passThreshold = Math.max(0.015, Math.min(0.04, minCoverage * 0.08));
+    if (strokes >= 1 && ratio >= passThreshold) nextTask(true);
+    else {
+      setMascotState('encourage', '글자 위를 조금 더 크게 따라 써 볼까?');
+      document.getElementById('feedback').innerHTML = `<span style="color:var(--warn)">글자 위를 조금 더 따라 써볼까요?</span>`;
+    }
+  };
+}
+
+function getDefaultMascotMessage(task) {
+  if (task.type === 'read_text') return '파란 줄을 눌러 먼저 들어봐도 좋아!';
+  if (task.type === 'trace_canvas') return '파란 숫자 순서대로 따라 써 보자!';
+  if (task.visualCard === 'clock') return '짧은바늘은 시, 긴바늘은 분이에요!';
+  if (task.subject === '감정·교우' || task.subject === '학교생활') return '그림을 보며 멋진 선택을 해 보자!';
+  return '그림을 하나씩 세어 보면 쉬워요!';
+}
+
+function render() {
+  renderTopbar();
+  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+  if (isListening && recognition) {
+    try { recognition.stop(); } catch (_) {}
+  }
+  isListening = false;
+  isAdvancing = false;
+
+  const { tasks, task, safeIdx } = getCurrentTask();
+  const card = document.getElementById('taskCard');
+  currentLineIdx = 0;
+  passedLines = new Set();
+
+  const writingPill = task.type === 'trace_canvas'
+    ? `<span class="mode-pill ${task.writingMode === 'light' ? 'light' : 'normal'}">${task.writingMode === 'light' ? '쉬운 쓰기' : '받침 도전'}</span>`
+    : '';
+
+  let bodyHtml = `
+    <div class="card-meta">
+      <span class="subject-tag">${esc(task.subject)} · ${safeIdx + 1}/${tasks.length}</span>
+      ${writingPill}
+    </div>
+    ${window.KidsVisuals.renderMascot('idle', getDefaultMascotMessage(task))}
+    <div class="scene-box">
+      ${window.KidsVisuals.getSceneVisualHtml(task)}
+    </div>
+  `;
+
+  if (task.type === 'choice') {
+    bodyHtml += `
+      <h2 class="prompt">${esc(task.prompt)}</h2>
+      <div class="row" style="margin-top:0;">
+        <button id="ttsBtn" class="sky" type="button">🔊 문제 읽어주기</button>
+      </div>
+      <div class="choices">
+        ${task.choices.map(c => `<button class="choice-btn" type="button" data-ans="${esc(c)}">${esc(c)}</button>`).join('')}
+      </div>
+    `;
+  } else if (task.type === 'read_text') {
+    bodyHtml += `
+      <h2 class="prompt">소리 내어 읽어보세요 (${task.mode === 'paragraph' ? '문단 읽기' : '문장 읽기'})</h2>
+      <div class="read-box" id="linesBox">
+        ${task.sentences.map((s, i) => `
+          <div class="line-chip ${i === 0 ? 'active' : ''}" data-i="${i}" role="button" tabindex="0" aria-label="문장 듣기: ${esc(s)}">
+            <span>${esc(s)}</span>
+            <span class="line-chip-icon">🔊</span>
+          </div>
+        `).join('')}
+      </div>
+      <div class="row">
+        <button class="primary" id="micBtn" type="button">🎤 마이크 누르고 읽기</button>
+        <button class="sky" id="ttsBtn" type="button">🔊 전체 들어보기</button>
+      </div>
+      ${window.KidsVisuals.renderWaveform('idle')}
+      <div class="transcript" id="transcript"></div>
+      <div class="row" id="fallbackBox" style="display:none;">
+        <button class="ok" id="parentO" type="button">부모님 확인: 잘 읽었어요 (O)</button>
+        <button id="parentX" type="button">다시 도전 (X)</button>
+      </div>
+    `;
+  } else if (task.type === 'trace_canvas') {
+    bodyHtml += `
+      <h2 class="prompt">'${esc(task.target)}' 글자를 손가락으로 따라 써보세요</h2>
+      ${task.hintWord ? `<p class="hint-word">연관 낱말: ${esc(task.hintWord)}</p>` : ''}
+      <div class="canvas-wrap">
+        <div class="trace-stage">
+          <div class="trace-grid" aria-hidden="true"></div>
+          <canvas id="traceCanvas" width="300" height="300"></canvas>
+          <div id="strokeGuideLayer"></div>
+        </div>
+        <div class="row">
+          <button class="sky" id="replayStrokeBtn" type="button">▶ 획순 보기</button>
+          <button id="toggleGuideBtn" type="button">${showStrokeGuide ? '획순 숨기기' : '획순 보이기'}</button>
+          <button id="clearCanvasBtn" type="button">지우기</button>
+          <button class="primary" id="checkCanvasBtn" type="button">다 썼어요</button>
+        </div>
+      </div>
+    `;
+  }
+
+  bodyHtml += `<div class="feedback" id="feedback"></div>`;
+  card.innerHTML = bodyHtml;
+
+  const ttsBtn = document.getElementById('ttsBtn');
+  if (ttsBtn) {
+    ttsBtn.onclick = () => speak(task.type === 'read_text' ? task.sentences.join(' ') : task.prompt);
+  }
+
+  if (task.type === 'choice') {
+    card.querySelectorAll('.choice-btn').forEach(btn => {
+      btn.onclick = () => {
+        if (isAdvancing) return;
+        const picked = btn.dataset.ans;
+        if (picked === task.answer) {
+          btn.classList.add('picked-ok');
+          nextTask(true);
+        } else {
+          btn.classList.add('picked-bad');
+          nextTask(false, task.explain || `정답은 ${task.answer}예요.`);
+        }
+      };
+    });
+  } else if (task.type === 'read_text') {
+    const refreshLines = () => {
+      document.querySelectorAll('.line-chip').forEach((el, i) => {
+        el.classList.remove('active', 'done');
+        if (passedLines.has(i)) el.classList.add('done');
+        else if (i === currentLineIdx) el.classList.add('active');
+      });
+    };
+    document.querySelectorAll('.line-chip').forEach((chip, i) => {
+      chip.onclick = () => speak(task.sentences[i]);
+    });
+    const ratioNeeded = task.passRatio || task.threshold || 0.6;
+    document.getElementById('micBtn').onclick = () => {
+      const target = task.sentences[currentLineIdx];
+      startSpeechForLine(target, (ok) => {
+        if (ok) {
+          passedLines.add(currentLineIdx);
+          state.failStreak = 0;
+          if (passedLines.size >= Math.ceil(task.sentences.length * ratioNeeded)) {
+            nextTask(true);
+          } else {
+            currentLineIdx = (currentLineIdx + 1) % task.sentences.length;
+            refreshLines();
+            setMascotState('cheer', '잘 읽었어! 다음 줄도 읽어 보자.');
+            document.getElementById('feedback').innerHTML = `<span style="color:var(--ok)">좋아요! 다음 줄도 읽어볼까요?</span>`;
+          }
+        } else {
+          state.failStreak += 1;
+          if (state.failStreak >= 2) document.getElementById('fallbackBox').style.display = 'flex';
+          setMascotState('encourage', '한 번 더 또박또박 읽어 볼까?');
+          document.getElementById('feedback').innerHTML = `<span style="color:var(--warn)">한 번 더 또박또박 읽어볼까요?</span>`;
+        }
+      });
+    };
+    document.getElementById('parentO').onclick = () => nextTask(true);
+    document.getElementById('parentX').onclick = () => nextTask(false, '다음에 다시 읽어봐요.');
+  } else if (task.type === 'trace_canvas') {
+    setupCanvas(task.target, task.minCoverage || 0.25);
+  }
+}
+
+async function init() {
+  try {
+    const res = await fetch('./data/schedule-40d.json');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    schedule = await res.json();
+  } catch (err) {
+    document.getElementById('taskCard').innerHTML =
+      `<p style="color:#b91c1c;font-weight:700;">학습 데이터를 불러오지 못했어요. 새로고침해 주세요.</p>`;
+    return;
+  }
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+  render();
+}
+
+document.getElementById('parentBtn').onclick = () => {
+  const pin = prompt('학부모 PIN을 입력하세요 (기본 1234)');
+  if (pin !== PARENT_PIN) return;
+  document.getElementById('hardWriteToggle').checked = !!state.disableHardWriting;
+  document.getElementById('statsText').textContent =
+    `완료 일차: ${state.completedDays.length}일 / ${schedule.days.length}일 · 누적 별: ${state.stars}개 · 오답 기록: ${state.wrongLog.length}건`;
+  document.getElementById('parentModal').classList.add('open');
+};
+document.getElementById('closeModalBtn').onclick = () => document.getElementById('parentModal').classList.remove('open');
+document.getElementById('hardWriteToggle').onchange = (e) => {
+  state.disableHardWriting = e.target.checked;
+  state.taskIndex = 0;
+  saveState();
+  render();
+};
+document.getElementById('daySelect').onchange = (e) => {
+  state.dayIndex = Number(e.target.value);
+  state.taskIndex = 0;
+  saveState();
+  render();
+};
+document.getElementById('exportBtn').onclick = () => {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'kids-study-backup.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+document.getElementById('resetBtn').onclick = () => {
+  if (!confirm('진도와 별 기록을 초기화할까요?')) return;
+  localStorage.removeItem(STORAGE_KEY);
+  location.reload();
+};
+
+init();
