@@ -9,8 +9,71 @@ let state = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null') || {
   completedDays: [],
   wrongLog: [],
   failStreak: 0,
-  disableHardWriting: false
+  disableHardWriting: false,
+  voiceName: '',
+  voiceRate: 0.95
 };
+
+let cachedKoVoices = [];
+let ttsReady = false;
+
+function loadKoreanVoices() {
+  if (!('speechSynthesis' in window)) return [];
+  const all = window.speechSynthesis.getVoices() || [];
+  const ko = all.filter(v => (v.lang || '').toLowerCase().startsWith('ko'));
+  const scoreVoice = (v) => {
+    const n = `${v.name} ${v.voiceURI}`.toLowerCase();
+    let s = 0;
+    if (n.includes('sunhi') || n.includes('선희')) s += 100;
+    if (n.includes('injoon') || n.includes('인준')) s += 88;
+    if (n.includes('natural') || n.includes('online')) s += 80;
+    if (n.includes('google') && n.includes('한국')) s += 75;
+    if (n.includes('yuna') || n.includes('유나')) s += 70;
+    if (n.includes('sora')) s += 68;
+    if (n.includes('google')) s += 60;
+    if (n.includes('heami') || n.includes('혜미')) s += 10;
+    if (!v.localService) s += 15;
+    return s;
+  };
+  cachedKoVoices = [...ko].sort((a, b) => scoreVoice(b) - scoreVoice(a));
+  ttsReady = cachedKoVoices.length > 0;
+  return cachedKoVoices;
+}
+
+function getSelectedKoreanVoice() {
+  const list = cachedKoVoices.length ? cachedKoVoices : loadKoreanVoices();
+  if (!list.length) return null;
+  if (state.voiceName) {
+    const picked = list.find(v => v.name === state.voiceName);
+    if (picked) return picked;
+  }
+  return list[0];
+}
+
+function cleanTextForTts(raw) {
+  let s = String(raw || '');
+  // Convert math symbols & placeholders to natural Korean speech
+  s = s.replace(/○/g, '빈칸');
+  s = s.replace(/(\d+)\s*\+\s*(\d+)/g, '$1 더하기 $2');
+  s = s.replace(/(\d+)\s*-\s*(\d+)/g, '$1 빼기 $2');
+  s = s.replace(/\s*\+\s*/g, ' 더하기 ');
+  s = s.replace(/\s*-\s*/g, ' 빼기 ');
+  s = s.replace(/\s*=\s*/g, '는 ');
+  // Add gentle pause between sentences & strip stray emojis
+  s = s.replace(/([.!?])\s*/g, '$1 ');
+  s = s.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '');
+  s = s.replace(/\s+/g, ' ').trim();
+  return s;
+}
+
+if ('speechSynthesis' in window) {
+  loadKoreanVoices();
+  if (typeof window.speechSynthesis.addEventListener === 'function') {
+    window.speechSynthesis.addEventListener('voiceschanged', loadKoreanVoices);
+  } else {
+    window.speechSynthesis.onvoiceschanged = loadKoreanVoices;
+  }
+}
 
 let currentLineIdx = 0;
 let passedLines = new Set();
@@ -74,12 +137,21 @@ function launchConfetti(count = 28) {
   }
 }
 
-function speak(text) {
+function speak(text, opts = {}) {
   if (!('speechSynthesis' in window)) return;
   window.speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text);
+  const clean = cleanTextForTts(text);
+  if (!clean) return;
+  const u = new SpeechSynthesisUtterance(clean);
   u.lang = 'ko-KR';
-  u.rate = 0.94;
+  const voice = getSelectedKoreanVoice();
+  if (voice) {
+    u.voice = voice;
+    u.lang = voice.lang || 'ko-KR';
+  }
+  const baseRate = Number(state.voiceRate) || 0.95;
+  u.rate = opts.rate || baseRate;
+  u.pitch = opts.pitch || 1.04;
   u.onstart = () => {
     setWaveMode('speaking', '소리를 잘 들어 보세요!');
     setMascotState('speak', '잘 듣고 따라 해 볼까?');
@@ -93,7 +165,10 @@ function speak(text) {
   u.onerror = () => {
     if (!isListening) setWaveMode('idle', '마이크를 누르면 파형이 움직여요');
   };
-  window.speechSynthesis.speak(u);
+  // Tiny delay avoids Chrome silently cutting off utterance right after cancel()
+  setTimeout(() => {
+    try { window.speechSynthesis.speak(u); } catch (_) {}
+  }, 40);
 }
 
 function norm(s) {
@@ -520,13 +595,46 @@ async function init() {
   render();
 }
 
+function populateVoiceSelect() {
+  const sel = document.getElementById('voiceSelect');
+  if (!sel) return;
+  const voices = loadKoreanVoices();
+  if (!voices.length) {
+    sel.innerHTML = `<option value="">기기 기본 한국어 음성</option>`;
+    return;
+  }
+  const active = getSelectedKoreanVoice();
+  sel.innerHTML = voices.map(v => {
+    const tag = v.localService ? '기기' : '고음질';
+    const selected = active && active.name === v.name ? 'selected' : '';
+    return `<option value="${esc(v.name)}" ${selected}>${esc(v.name)} (${tag})</option>`;
+  }).join('');
+}
+
 document.getElementById('parentBtn').onclick = () => {
   const pin = prompt('학부모 PIN을 입력하세요 (기본 1234)');
   if (pin !== PARENT_PIN) return;
   document.getElementById('hardWriteToggle').checked = !!state.disableHardWriting;
+  populateVoiceSelect();
+  const rateInput = document.getElementById('voiceRateInput');
+  const rateVal = document.getElementById('voiceRateValue');
+  if (rateInput) rateInput.value = String(state.voiceRate || 0.95);
+  if (rateVal) rateVal.textContent = `${(Number(state.voiceRate) || 0.95).toFixed(2)}x`;
   document.getElementById('statsText').textContent =
     `완료 일차: ${state.completedDays.length}일 / ${schedule.days.length}일 · 누적 별: ${state.stars}개 · 오답 기록: ${state.wrongLog.length}건`;
   document.getElementById('parentModal').classList.add('open');
+};
+document.getElementById('voiceSelect').onchange = (e) => {
+  state.voiceName = e.target.value;
+  saveState();
+};
+document.getElementById('voiceRateInput').oninput = (e) => {
+  state.voiceRate = Number(e.target.value);
+  document.getElementById('voiceRateValue').textContent = `${state.voiceRate.toFixed(2)}x`;
+  saveState();
+};
+document.getElementById('testVoiceBtn').onclick = () => {
+  speak('안녕하세요! 오늘도 신나게 입학 준비 미션을 시작해 볼까요?');
 };
 document.getElementById('closeModalBtn').onclick = () => document.getElementById('parentModal').classList.remove('open');
 document.getElementById('hardWriteToggle').onchange = (e) => {

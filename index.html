@@ -59,6 +59,17 @@
         <input type="checkbox" id="hardWriteToggle" />
         어려운 쓰기(normal·받침 글자) 미션 숨기기
       </label>
+      <div class="voice-settings">
+        <label for="voiceSelect">읽기 목소리 (자연스러운 음성 자동 우선)</label>
+        <div class="row" style="margin-top:6px;">
+          <select id="voiceSelect" style="flex:1;min-width:180px;"></select>
+          <button id="testVoiceBtn" class="sky" type="button">🔊 들어보기</button>
+        </div>
+        <label for="voiceRateInput" style="margin-top:10px;">
+          말하기 속도: <span id="voiceRateValue">0.95x</span>
+        </label>
+        <input id="voiceRateInput" type="range" min="0.75" max="1.15" step="0.05" value="0.95" style="width:100%;" />
+      </div>
       <p class="parent-note">※ 1~2주(Day 1~10)는 모두 부담 없는 기본 쓰기(light)로만 구성되어 있어요.</p>
       <div class="row">
         <button id="exportBtn" type="button">진도 백업(JSON)</button>
