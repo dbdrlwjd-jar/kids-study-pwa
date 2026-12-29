@@ -251,6 +251,17 @@ button.ok:active:not(:disabled) { box-shadow: 0 1px 0 var(--mint-lip); }
 .mode-pill.light { background: #dcfce7; color: #15803d; box-shadow: 0 2px 0 #86efac; }
 .mode-pill.normal { background: #fef3c7; color: #b45309; box-shadow: 0 2px 0 #fcd34d; }
 
+.step-dots { display: flex; align-items: center; gap: 5px; }
+.s-dot {
+  width: 11px; height: 11px; border-radius: 50%;
+  background: #e5e7eb; transition: transform 0.2s, background 0.2s;
+}
+.s-dot.done { background: #34d399; box-shadow: 0 2px 0 #059669; }
+.s-dot.now {
+  background: var(--accent); transform: scale(1.32);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
 /* ===== Mascot Bar ("별이") ===== */
 .mascot-bar {
   display: flex; align-items: center; gap: 12px;

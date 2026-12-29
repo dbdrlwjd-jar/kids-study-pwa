@@ -542,9 +542,14 @@ function render() {
     ? `<span class="mode-pill ${task.writingMode === 'light' ? 'light' : 'normal'}">${task.writingMode === 'light' ? '쉬운 쓰기' : '받침 도전'}</span>`
     : '';
 
+  const stepDots = `<div class="step-dots" aria-label="오늘 미션 진행">${tasks.map((_, i) =>
+    `<span class="s-dot ${i < safeIdx ? 'done' : i === safeIdx ? 'now' : ''}"></span>`
+  ).join('')}</div>`;
+
   let bodyHtml = `
     <div class="card-meta">
       <span class="subject-tag">${subjectIcon} ${esc(task.subject)} · ${safeIdx + 1}/${tasks.length}</span>
+      ${stepDots}
       ${writingPill}
     </div>
     ${window.KidsVisuals.renderMascot('idle', getDefaultMascotMessage(task))}
