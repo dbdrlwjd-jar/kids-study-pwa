@@ -111,11 +111,22 @@ def main():
     voice = SimpleNamespace(name='mom')
     prompt = reader.tts.create_voice_clone_prompt(ref_audio=str(STORY / 'out/audition_mom/A_포근한엄마.wav'), ref_text=audition_mom.TEXT)
 
+    asr = reader.asr
+
+    def heard(*args, **kw):
+        """Whisper writes numbers as digits; spell them out like the text that was read."""
+        r = asr(*args, **kw)
+        for c in r['chunks']:
+            if re.search(r'\d', c['text']): c['text'] = spoken(c['text'].strip())
+        return r
+
+    reader.asr = heard
+
     def listen(on):
         """The checker (Whisper) leaves the GPU while the voice model reads: 8 GB is not enough for both."""
         dev = reader.torch.device('cuda:0' if on else 'cpu')
-        reader.asr.model.to(dev)
-        reader.asr.device = dev
+        asr.model.to(dev)
+        asr.device = dev
         reader.torch.cuda.empty_cache()
 
     def generate(groups, seed):
