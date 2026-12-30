@@ -81,9 +81,16 @@
         </label>
         <input id="voiceRateInput" type="range" min="0.75" max="1.15" step="0.05" value="0.95" style="width:100%;" />
       </div>
+      <div class="voice-settings">
+        <label for="clearDaySelect">하루 기록만 지우기 (별은 그대로 남아요)</label>
+        <div class="row" style="margin-top:6px;">
+          <select id="clearDaySelect" style="flex:1;min-width:180px;"></select>
+          <button id="clearDayBtn" type="button">이 날 지우기</button>
+        </div>
+      </div>
       <div class="row" style="margin-top:16px;">
         <button id="exportBtn" type="button">진도 백업(JSON)</button>
-        <button id="resetBtn" type="button">기록 초기화</button>
+        <button id="resetBtn" type="button">전체 초기화</button>
         <button class="primary" id="closeModalBtn" type="button">닫기</button>
       </div>
     </div>

@@ -504,6 +504,7 @@ canvas#traceCanvas { position: relative; z-index: 2; width: 290px; height: 290px
 .section-card.sec-hangul { background: var(--sky-soft); border-color: #bcd8e6; }
 .section-card.sec-math { background: var(--honey-soft); border-color: #e8d294; }
 .section-card.sec-mind { background: var(--rose-soft); border-color: #e8c4c8; }
+.section-card.locked { filter: grayscale(.8); opacity: .6; }
 .section-card.sec-quiz { background: #f5f0fa; border-color: #d6c9e6; }
 .section-art {
   width: 116px; height: 116px; border-radius: 50%; overflow: hidden; display: grid; place-items: center;
@@ -637,6 +638,8 @@ canvas#traceCanvas.locked { cursor: default; }
 .home-card .mascot-bar { margin-bottom: 12px; }
 .modal { max-height: calc(100vh - 32px); overflow-y: auto; }
 .pin-modal { max-width: 320px; text-align: center; }
+.pin-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+.pin-pad button { font-size: 24px; min-height: 52px; padding: 4px; }
 .pin-modal input { width: 100%; font-size: 26px; text-align: center; letter-spacing: 8px; padding: 10px; border-radius: 14px; border: 2px solid var(--paper-border); }
 
 @media (orientation: landscape) {

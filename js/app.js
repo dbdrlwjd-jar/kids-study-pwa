@@ -1,5 +1,6 @@
 const STORAGE_KEY = 'kids_study_pwa_state_v1';
 const PARENT_PIN = '1234';
+const DAYS_PER_DATE = 2; // how many study days may be done on one calendar date
 
 let schedule = null;
 const DEFAULT_STATE = {
@@ -8,6 +9,7 @@ const DEFAULT_STATE = {
   stars: 0,
   completedDays: [],
   done: {},          // { [day]: [task ids] }
+  today: null,       // { date, days: [days studied on that date] }
   wrongLog: [],
   failStreak: 0,
   disableHardWriting: false,
@@ -391,6 +393,24 @@ function coreFinished(day) {
   return SECTIONS.filter(x => x.core).every(x => sectionProgress(day, x.id).finished);
 }
 
+function studiedToday() {
+  const now = new Date();
+  const date = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
+  if (!state.today || state.today.date !== date) state.today = { date, days: [] };
+  return state.today.days;
+}
+
+// Finished days stay open for review; a further day has to wait until tomorrow
+function dayLocked(day) {
+  const days = studiedToday();
+  return days.length >= DAYS_PER_DATE && !days.includes(day.day) && !coreFinished(day);
+}
+
+function sayTomorrow() {
+  playSfx('try');
+  setMascotState('encourage', '오늘은 여기까지! 내일 또 만나자 🌙');
+}
+
 function getCurrentTask() {
   const day = getCurrentDay();
   const tasks = sectionTasks(day, section);
@@ -400,6 +420,7 @@ function getCurrentTask() {
 
 function openSection(id) {
   const day = getCurrentDay();
+  if (dayLocked(day)) { sayTomorrow(); return; }
   const tasks = sectionTasks(day, id);
   const done = doneIds(day);
   const first = tasks.findIndex(t => !done.has(t.id));
@@ -493,6 +514,8 @@ function nextTask(correct, reason) {
   }
   speak(say);
   state.failStreak = 0;
+  const today = studiedToday();
+  if (!coreFinished(day) && !today.includes(day.day)) today.push(day.day);
   const ids = doneIds(day).add(task.id);
   state.done[day.day] = [...ids];
   saveState();
@@ -530,14 +553,17 @@ function renderHome() {
   const day = getCurrentDay();
   const card = document.getElementById('taskCard');
   const open = coreFinished(day);
+  const locked = dayLocked(day);
+  const nextDay = open && schedule.days[state.dayIndex + 1];
+  const nextLocked = nextDay && dayLocked(nextDay);
   card.className = 'card home-card';
   card.innerHTML = `
-    ${window.KidsVisuals.renderMascot('idle', open ? '오늘 공부 끝! 동화 보러 갈까?' : '오늘은 무엇부터 해 볼까?')}
+    ${window.KidsVisuals.renderMascot('idle', locked ? '오늘은 여기까지! 내일 또 만나자 🌙' : open ? '오늘 공부 끝! 동화 보러 갈까?' : '오늘은 무엇부터 해 볼까?')}
     <div class="section-grid">
       ${SECTIONS.map(x => {
         const p = sectionProgress(day, x.id);
         return `
-          <button type="button" class="section-card sec-${x.id}" data-sec="${x.id}">
+          <button type="button" class="section-card sec-${x.id}${locked ? ' locked' : ''}" data-sec="${x.id}">
             <span class="section-art" aria-hidden="true">${x.art}</span>
             <span class="section-name">${x.name}${p.finished ? ' ✅' : ''}</span>
             <span class="section-desc">${x.id === 'math' ? esc(day.title) : x.desc}</span>
@@ -550,7 +576,7 @@ function renderHome() {
       <span class="theater-ico" aria-hidden="true">${open ? '🎬' : '🔒'}</span>
       <span><b>영어 동화 극장</b><br>${open ? '보고 싶은 동화를 골라 봐요!' : '한글, 수학, 마음·학교를 마치면 열려요'}</span>
     </button>
-    ${open && state.dayIndex < schedule.days.length - 1 ? '<div class="row"><button type="button" class="primary" id="nextDayBtn">다음 날로 가기 ▶</button></div>' : ''}
+    ${nextDay ? `<div class="row"><button type="button" class="${nextLocked ? '' : 'primary'}" id="nextDayBtn">${nextLocked ? '다음 공부는 내일 열려요 🌙' : '다음 날로 가기 ▶'}</button></div>` : ''}
   `;
   card.querySelectorAll('.section-card').forEach(b => {
     b.onclick = () => { playSfx('tap'); openSection(b.dataset.sec); };
@@ -562,6 +588,7 @@ function renderHome() {
   };
   const nextBtn = document.getElementById('nextDayBtn');
   if (nextBtn) nextBtn.onclick = () => {
+    if (dayLocked(nextDay)) { sayTomorrow(); return; }
     state.dayIndex += 1;
     saveState();
     goHome();
@@ -1339,6 +1366,19 @@ document.getElementById('sfxToggleBtn').onclick = () => {
 };
 const pinModal = document.getElementById('pinModal');
 const pinInput = document.getElementById('pinInput');
+// Own number keys: the kiosk app may never show the tablet's keyboard
+pinInput.inputMode = 'none';
+const pinPad = document.createElement('div');
+pinPad.className = 'pin-pad';
+pinPad.innerHTML = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', '⌫']
+  .map(k => k ? `<button type="button" data-key="${k}"${k === '⌫' ? ' aria-label="한 글자 지우기"' : ''}>${k}</button>` : '<span></span>').join('');
+pinInput.after(pinPad);
+pinPad.onclick = (e) => {
+  const key = e.target.dataset.key;
+  if (!key) return;
+  document.getElementById('pinMsg').textContent = '';
+  pinInput.value = key === '⌫' ? pinInput.value.slice(0, -1) : (pinInput.value + key).slice(0, 8);
+};
 document.getElementById('parentBtn').onclick = () => {
   pinInput.value = '';
   document.getElementById('pinMsg').textContent = '';
@@ -1356,6 +1396,46 @@ document.getElementById('pinForm').onsubmit = (e) => {
   pinModal.classList.remove('open');
   openParentModal();
 };
+// Second tap within a few seconds confirms (kiosk browsers may block confirm())
+function confirmTap(btn, question, action) {
+  const label = btn.textContent;
+  let timer = null;
+  const disarm = () => { clearTimeout(timer); timer = null; btn.textContent = label; };
+  btn.onclick = () => {
+    if (timer) { disarm(); action(); return; }
+    btn.textContent = question;
+    timer = setTimeout(disarm, 4000);
+  };
+  return disarm;
+}
+
+function daysWithRecord() {
+  return schedule.days.filter(d => (state.done[d.day] || []).length || state.completedDays.includes(d.day));
+}
+
+function clearDay(n) {
+  delete state.done[n];
+  state.completedDays = state.completedDays.filter(d => d !== n);
+  state.wrongLog = state.wrongLog.filter(x => x.day !== n);
+  if (state.today) state.today.days = state.today.days.filter(d => d !== n);
+  // Go back so the cleared day is studied again
+  state.dayIndex = Math.min(state.dayIndex, schedule.days.findIndex(d => d.day === n));
+  saveState();
+  goHome();
+}
+
+function renderParentRecords() {
+  const days = daysWithRecord();
+  const sel = document.getElementById('clearDaySelect');
+  sel.innerHTML = days.map(d => {
+    const n = SECTIONS.reduce((sum, x) => sum + sectionProgress(d, x.id).n, 0);
+    return `<option value="${d.day}">Day ${d.day} · ${state.completedDays.includes(d.day) ? '완료' : '하는 중'} (${n}문제)</option>`;
+  }).reverse().join('') || '<option value="">아직 기록이 없어요</option>';
+  document.getElementById('clearDayBtn').disabled = !days.length;
+  document.getElementById('statsText').textContent =
+    `완료 일차: ${state.completedDays.length}일 / ${schedule.days.length}일 · 누적 별: ${state.stars}개 · 오답 기록: ${state.wrongLog.length}건`;
+}
+
 function openParentModal() {
   document.getElementById('hardWriteToggle').checked = !!state.disableHardWriting;
   populateVoiceSelect();
@@ -1363,8 +1443,7 @@ function openParentModal() {
   const rateVal = document.getElementById('voiceRateValue');
   if (rateInput) rateInput.value = String(state.voiceRate || 0.95);
   if (rateVal) rateVal.textContent = `${(Number(state.voiceRate) || 0.95).toFixed(2)}x`;
-  document.getElementById('statsText').textContent =
-    `완료 일차: ${state.completedDays.length}일 / ${schedule.days.length}일 · 누적 별: ${state.stars}개 · 오답 기록: ${state.wrongLog.length}건`;
+  renderParentRecords();
   document.getElementById('parentModal').classList.add('open');
 }
 document.getElementById('voiceSelect').onchange = (e) => {
@@ -1385,6 +1464,10 @@ document.getElementById('hardWriteToggle').onchange = (e) => {
   saveState();
   goHome();
 };
+// The tablet stays on overnight: refresh the home screen when it is looked at again
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && schedule && document.querySelector('.home-card')) render();
+});
 document.getElementById('daySelect').onchange = (e) => {
   state.dayIndex = Number(e.target.value);
   saveState();
@@ -1398,18 +1481,15 @@ document.getElementById('exportBtn').onclick = () => {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
-document.getElementById('resetBtn').onclick = (e) => {
-  // Second tap within a few seconds confirms (kiosk browsers may block confirm())
-  const btn = e.currentTarget;
-  if (!btn.dataset.armed) {
-    btn.dataset.armed = '1';
-    btn.textContent = '정말 모두 지울까요? 한 번 더 누르기';
-    setTimeout(() => { delete btn.dataset.armed; btn.textContent = '기록 초기화'; }, 4000);
-    return;
-  }
+confirmTap(document.getElementById('resetBtn'), '정말 모두 지울까요? 한 번 더 누르기', () => {
   localStorage.removeItem(STORAGE_KEY);
   location.reload();
-};
+});
+const keepDay = confirmTap(document.getElementById('clearDayBtn'), '정말 지울까요? 한 번 더', () => {
+  const n = Number(document.getElementById('clearDaySelect').value);
+  if (n) { clearDay(n); renderParentRecords(); }
+});
+document.getElementById('clearDaySelect').onchange = keepDay; // another day needs its own confirmation
 
 // ===== Fit every screen to the tablet: no scrolling, any size or orientation =====
 const stage = document.getElementById('stage');
